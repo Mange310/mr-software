@@ -20,6 +20,7 @@
   --bg:#0E161B; --surface:#16222A; --line:#2A3A44; --fg:#E4ECF1; --muted:#97A8B3;
   --warn:#F0B35A; --warn-soft:#3A2A10; --bad:#F28B82; --bad-soft:#3B1916; --ok:#81C784; --ok-soft:#173019; color-scheme:dark}
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 body{background:var(--bg);color:var(--fg);font-family:var(--f-body);font-size:15px;line-height:1.45}
 h1,h2,h3{font-family:var(--f-head);font-weight:500;margin:0;text-wrap:balance}
 h2{font-size:1.25rem} h3{font-size:1.02rem}
@@ -89,6 +90,8 @@ dialog::backdrop{background:rgba(5,15,20,.5)}
 .note{background:var(--leaf-soft);border-radius:var(--r);padding:10px 14px;font-size:.88rem}
 .week td{min-width:84px;font-size:.8rem;vertical-align:top} .week td:first-child{min-width:170px} .week td.today{background:var(--leaf-soft)}
 .pt{display:block;width:100%;text-align:left;border:1px solid var(--line);background:var(--surface);border-radius:6px;padding:4px 6px;margin-bottom:4px;cursor:pointer;font-size:.78rem;line-height:1.25}
+.tgl{display:flex;align-items:center;gap:8px;background:none;border:0;padding:4px 0;cursor:pointer;text-align:left;flex-wrap:wrap;min-width:0;color:var(--fg)}
+.tgl h3{margin:0}.car{width:14px;color:var(--muted)}
 .sw{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px}
 .swb{width:26px;height:26px;border-radius:6px;border:2px solid var(--surface);outline:1px solid var(--line);cursor:pointer;padding:0}
 .pt span{display:block;color:var(--muted);font-size:.72rem}
@@ -596,15 +599,30 @@ async function downloadFile(filename,content,type){
 }
 
 /* ---------- Verwaltung: Stammdaten ---------- */
+function treeOpen(){try{return new Set(JSON.parse(localStorage.getItem("mr-tree")||"null")||list("customers").map(c=>c.id))}catch{return new Set(list("customers").map(c=>c.id))}}
+function treeSave(set){try{localStorage.setItem("mr-tree",JSON.stringify([...set]))}catch{}}
+function applyObjFilter(){const q=(UI.objQ||"").trim().toLowerCase();let any=false;
+  document.querySelectorAll('[data-node="c"]').forEach(c=>{const cm=!q||c.dataset.txt.includes(q);let cHit=cm;
+    c.querySelectorAll('[data-node="b"]').forEach(b=>{const bm=cm||b.dataset.txt.includes(q);let bHit=bm;
+      b.querySelectorAll('[data-node="a"]').forEach(a=>{const am=bm||a.dataset.txt.includes(q);a.hidden=!am;if(am&&!bm)bHit=true});
+      b.hidden=!bHit; if(bHit)cHit=true;
+      if(q&&bHit&&!bm){b.querySelector(".kids").hidden=false}});
+    c.hidden=!cHit; if(q&&cHit)c.querySelector(".kids").hidden=false; if(cHit)any=true});
+  const n=$("#objNone"); if(n)n.hidden=any||!list("customers").length;
+  if(!q){const open=treeOpen();document.querySelectorAll(".tgl").forEach(t=>{const k=t.parentElement.nextElementSibling;if(k)k.hidden=!open.has(t.dataset.tg)})}}
 const STAMM=[["objekte","Kunden & Objekte"],["listen","Bereichslisten"],["materialien","Materialien"],["lieferanten","Lieferanten"],["mitarbeiter","Mitarbeiter"],["qr","QR-Codes"],["einstellungen","Einstellungen"]];
 function vStamm(m){
   const sub=`<div class="checks">${STAMM.map(([k,l])=>`<button class="btn sm ${UI.stamm===k?"primary":""}" data-st="${k}">${l}</button>`).join("")}</div>`;
   let body="";
   if(UI.stamm==="objekte"){
-    body=`<div class="row between"><h2>Kunden & Objekte</h2><button class="btn primary" id="nc">Kunde anlegen</button></div>`+
-    (list("customers").sort(byName).map(c=>`<div class="card"><div class="row between"><div><h3>${swatch(custColor(c.id))} ${esc(c.name)}</h3><div class="small muted">${esc(c.contact||"")}</div></div><div class="row"><button class="btn sm" data-ec="${esc(c.id)}">Bearbeiten</button><button class="btn sm" data-nb="${esc(c.id)}">Gebäude anlegen</button></div></div>
-      ${list("buildings").filter(b=>b.customerId===c.id).sort(byName).map(b=>`<div class="tree-b"><div class="row between"><div>${swatch(bldColor(b.id))} <b>${esc(b.name)}</b> <span class="small muted">${esc(b.address||"")}</span></div><div class="row"><button class="btn sm" data-eb="${esc(b.id)}">Bearbeiten</button><button class="btn sm" data-na="${esc(b.id)}">Bereich anlegen</button></div></div>
-        ${list("areas").filter(a=>a.buildingId===b.id).sort(byName).map(a=>`<div class="tree-a"><div><b>${esc(a.name)}</b> <span class="small muted">${(a.items||[]).length} Artikel in der Ausstattungsliste</span></div><button class="btn sm" data-ea="${esc(a.id)}">Bearbeiten</button></div>`).join("")||'<div class="small muted">Noch keine Bereiche.</div>'}</div>`).join("")||'<div class="small muted">Noch keine Gebäude.</div>'}</div>`).join("")||'<div class="empty">Noch keine Kunden angelegt.</div>');
+    const open=treeOpen(); const cs=list("customers").sort(byName);
+    body=`<div class="row between"><h2>Kunden & Objekte</h2><button class="btn primary" id="nc">Kunde anlegen</button></div>
+    <div class="row"><input type="text" id="objQ" placeholder="Suchen nach Kunde, Objekt oder Bereich …" style="flex:1;min-width:200px" value="${esc(UI.objQ||"")}"><button class="btn sm" id="expAll">Alle aufklappen</button><button class="btn sm" id="colAll">Alle zuklappen</button></div>`+
+    (cs.map(c=>{const bs=list("buildings").filter(b=>b.customerId===c.id).sort(byName);const co=open.has(c.id);
+      return `<div class="card" data-node="c" data-txt="${esc(c.name.toLowerCase())}"><div class="row between"><button type="button" class="tgl" data-tg="${esc(c.id)}" aria-expanded="${co}"><span class="car">${co?"▾":"▸"}</span><h3>${swatch(custColor(c.id))} ${esc(c.name)}</h3><span class="small muted">${bs.length} Objekte</span></button><div class="row"><button class="btn sm" data-ec="${esc(c.id)}">Bearbeiten</button><button class="btn sm" data-nb="${esc(c.id)}">Gebäude anlegen</button></div></div>
+      <div class="kids" ${co?"":"hidden"}>${bs.map(b=>{const as=list("areas").filter(a=>a.buildingId===b.id).sort(byName);const bo=open.has(b.id);
+        return `<div class="tree-b" data-node="b" data-txt="${esc(b.name.toLowerCase()+" "+(b.address||"").toLowerCase())}"><div class="row between"><button type="button" class="tgl" data-tg="${esc(b.id)}" aria-expanded="${bo}"><span class="car">${bo?"▾":"▸"}</span>${swatch(bldColor(b.id))} <b>${esc(b.name)}</b> <span class="small muted">${as.length} Bereiche${b.address?" · "+esc(b.address):""}</span></button><div class="row"><button class="btn sm" data-eb="${esc(b.id)}">Bearbeiten</button><button class="btn sm" data-na="${esc(b.id)}">Bereich anlegen</button></div></div>
+        <div class="kids" ${bo?"":"hidden"} style="display:flex;flex-direction:column;gap:6px">${as.map(a=>`<div class="tree-a" data-node="a" data-txt="${esc(a.name.toLowerCase())}"><div><b>${esc(a.name)}</b> <span class="small muted">${(a.items||[]).length} Artikel in der Ausstattungsliste</span></div><button class="btn sm" data-ea="${esc(a.id)}">Bearbeiten</button></div>`).join("")||'<div class="small muted">Noch keine Bereiche.</div>'}</div></div>`}).join("")||'<div class="small muted">Noch keine Gebäude.</div>'}</div></div>`}).join("")||'<div class="empty">Noch keine Kunden angelegt.</div>')+'<div class="empty" id="objNone" hidden>Nichts gefunden.</div>';
   } else if(UI.stamm==="materialien"){
     const ms=list("materials").sort(byName);
     body=`<div class="row between"><h2>Materialien (${ms.length})</h2><button class="btn primary" id="nm">Material anlegen</button></div>
@@ -638,6 +656,10 @@ function vStamm(m){
   m.querySelectorAll("[data-st]").forEach(b=>b.onclick=()=>{UI.stamm=b.dataset.st;render()});
   const on=(sel,fn)=>m.querySelectorAll(sel).forEach(b=>b.onclick=()=>fn(b));
   const c1=$("#nc"); if(c1)c1.onclick=()=>editSimple("customers",null);
+  m.querySelectorAll(".tgl").forEach(t=>t.onclick=()=>{const set=treeOpen();const id=t.dataset.tg;const k=t.parentElement.nextElementSibling;const op=k.hidden;k.hidden=!op;t.setAttribute("aria-expanded",op);t.querySelector(".car").textContent=op?"▾":"▸";op?set.add(id):set.delete(id);treeSave(set)});
+  const oq=$("#objQ"); if(oq){oq.oninput=()=>{UI.objQ=oq.value;applyObjFilter()};if(UI.objQ)applyObjFilter()}
+  const ea=$("#expAll"); if(ea)ea.onclick=()=>{treeSave(new Set(list("customers").map(c=>c.id).concat(list("buildings").map(b=>b.id))));render()};
+  const ca=$("#colAll"); if(ca)ca.onclick=()=>{treeSave(new Set());render()};
   on("[data-ec]",b=>editSimple("customers",S.customers[b.dataset.ec]));
   on("[data-nb]",b=>editSimple("buildings",null,{customerId:b.dataset.nb}));
   on("[data-eb]",b=>editSimple("buildings",S.buildings[b.dataset.eb]));
