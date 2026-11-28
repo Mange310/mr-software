@@ -1,0 +1,598 @@
+<title>MR Materialmelder</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lexend:wght@400;500;600&family=Inter:wght@400;500;600&display=swap">
+<style>
+/* Layout: App-Shell mit Kopfleiste, Tab-Leiste und einspaltigem Inhalt (Handy zuerst), Tabellen scrollen in eigenen Containern */
+:root{
+  --brand:#1D506B; --brand-ink:#ffffff; --leaf:#5FA82E; --leaf-soft:#E9F5DF;
+  --bg:#F4F7F9; --surface:#FFFFFF; --line:#D8E1E7; --fg:#15232C; --muted:#5B6B76;
+  --warn:#B86E00; --warn-soft:#FFF1DC; --bad:#B3261E; --bad-soft:#FBE4E2; --ok:#2E7D32; --ok-soft:#E3F2E4;
+  --focus:#7AC943;
+  --f-head:"Lexend",system-ui,sans-serif; --f-body:"Inter",system-ui,sans-serif;
+  --r:10px;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --brand:#5FA3C7; --brand-ink:#0B1A22; --leaf:#8FD45C; --leaf-soft:#1E2E17;
+  --bg:#0E161B; --surface:#16222A; --line:#2A3A44; --fg:#E4ECF1; --muted:#97A8B3;
+  --warn:#F0B35A; --warn-soft:#3A2A10; --bad:#F28B82; --bad-soft:#3B1916; --ok:#81C784; --ok-soft:#173019; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --brand:#5FA3C7; --brand-ink:#0B1A22; --leaf:#8FD45C; --leaf-soft:#1E2E17;
+  --bg:#0E161B; --surface:#16222A; --line:#2A3A44; --fg:#E4ECF1; --muted:#97A8B3;
+  --warn:#F0B35A; --warn-soft:#3A2A10; --bad:#F28B82; --bad-soft:#3B1916; --ok:#81C784; --ok-soft:#173019; color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:var(--f-body);font-size:15px;line-height:1.45}
+h1,h2,h3{font-family:var(--f-head);font-weight:500;margin:0;text-wrap:balance}
+h2{font-size:1.25rem} h3{font-size:1.02rem}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--brand)}
+.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--brand);color:var(--brand-ink)}
+.top-in{display:flex;align-items:center;gap:12px;padding-block:10px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));max-width:1100px;margin:0 auto}
+.logo{width:30px;height:40px;background:#fff;border-radius:8px;padding:3px;object-fit:contain}
+.brandname{display:flex;flex-direction:column;line-height:1.15;min-width:0}
+.brandname b{font-family:var(--f-head);font-weight:500;font-size:1.02rem}
+.brandname small{opacity:.8;font-size:.78rem}
+.top .sp{flex:1}
+.pillbtn{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.3);color:inherit;border-radius:99px;padding:6px 12px;cursor:pointer;font-size:.85rem;white-space:nowrap}
+.tabs{display:flex;gap:4px;overflow-x:auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));max-width:1100px;margin:0 auto;scrollbar-width:none}
+.tabs button{background:none;border:0;color:inherit;opacity:.75;padding:10px 12px;border-bottom:3px solid transparent;cursor:pointer;white-space:nowrap;font-weight:500}
+.tabs button[aria-current="page"]{opacity:1;border-bottom-color:#7AC943}
+main{max-width:1100px;margin:0 auto;padding-block:18px 60px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;gap:16px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.row.between{justify-content:space-between}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))}
+.kpis{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+.kpi{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px}
+.kpi b{display:block;font-family:var(--f-head);font-size:1.6rem;font-weight:500;font-variant-numeric:tabular-nums}
+.kpi span{color:var(--muted);font-size:.85rem}
+.muted{color:var(--muted)} .small{font-size:.85rem}
+.label{font-size:.75rem;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.btn{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:8px 14px;cursor:pointer;font-weight:500;min-height:40px}
+.btn.primary{background:var(--brand);border-color:var(--brand);color:var(--brand-ink)}
+.btn.leaf{background:var(--leaf);border-color:var(--leaf);color:#0D1F05}
+.btn.danger{color:var(--bad);border-color:var(--bad)}
+.btn.big{min-height:52px;font-size:1.05rem;padding:12px 18px;width:100%}
+.btn.sm{min-height:32px;padding:4px 10px;font-size:.85rem}
+.btn:disabled{opacity:.5;cursor:default}
+.chip{display:inline-flex;align-items:center;gap:4px;border-radius:99px;padding:2px 9px;font-size:.78rem;font-weight:600;white-space:nowrap}
+.chip.ok{background:var(--ok-soft);color:var(--ok)} .chip.warn{background:var(--warn-soft);color:var(--warn)} .chip.bad{background:var(--bad-soft);color:var(--bad)} .chip.info{background:var(--leaf-soft);color:var(--fg)}
+.tbl{overflow-x:auto;border:1px solid var(--line);border-radius:var(--r);background:var(--surface)}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
+th{font-size:.75rem;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);font-weight:600;background:var(--bg)}
+tr:last-child td{border-bottom:0}
+td.num,th.num{text-align:right}
+input[type=text],input[type=email],input[type=number],input[type=date],input[type=time],input[type=datetime-local],select,textarea{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:8px 10px;min-height:40px;width:100%}
+input.n{width:84px;text-align:right}
+label.f{display:flex;flex-direction:column;gap:4px;font-size:.85rem;color:var(--muted);min-width:0}
+label.f>span{font-weight:600}
+.checks{display:flex;flex-wrap:wrap;gap:6px}
+.checks label{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer;color:var(--fg)}
+.task{display:flex;flex-direction:column;gap:8px;border:1px solid var(--line);border-left:5px solid var(--line);border-radius:var(--r);padding:12px 14px;background:var(--surface)}
+.task.run{border-left-color:var(--leaf)} .task.done{border-left-color:var(--brand)}
+.task .where{font-size:.82rem;color:var(--muted)}
+.mat{display:grid;grid-template-columns:1fr auto;gap:8px 12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.mat:last-child{border-bottom:0}
+.mat .nm{min-width:0} .mat .nm b{font-weight:500;display:block}
+.step{display:flex;align-items:center;gap:6px}
+.step button{width:40px;height:40px;border-radius:8px;border:1px solid var(--line);background:var(--surface);font-size:1.2rem;cursor:pointer}
+.step input{width:60px;text-align:center}
+.empty{text-align:center;padding:28px 16px;color:var(--muted);border:1px dashed var(--line);border-radius:var(--r)}
+dialog{border:0;border-radius:14px;padding:0;width:min(640px,calc(100vw - 24px));max-height:calc(100vh - 40px);background:var(--surface);color:var(--fg)}
+dialog::backdrop{background:rgba(5,15,20,.5)}
+.dlg{display:flex;flex-direction:column;gap:14px;padding:18px}
+.dlg .acts{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;position:sticky;bottom:0;background:var(--surface);padding-top:8px}
+.tree-b{border-top:1px solid var(--line);padding-top:10px;display:flex;flex-direction:column;gap:6px}
+.tree-a{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 10px;border-radius:8px;background:var(--bg);flex-wrap:wrap}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(20px + env(safe-area-inset-bottom,0px));background:var(--fg);color:var(--bg);padding:10px 16px;border-radius:10px;z-index:50;max-width:calc(100vw - 32px)}
+.note{background:var(--leaf-soft);border-radius:var(--r);padding:10px 14px;font-size:.88rem}
+.week td{min-width:84px;font-size:.8rem;vertical-align:top} .week td:first-child{min-width:120px} .week td.today{background:var(--leaf-soft)}
+.pt{display:block;width:100%;text-align:left;border:1px solid var(--line);background:var(--surface);border-radius:6px;padding:4px 6px;margin-bottom:4px;cursor:pointer;font-size:.78rem;line-height:1.25}
+.pt span{display:block;color:var(--muted);font-size:.72rem}
+.pt.done{border-color:var(--leaf);background:var(--leaf-soft)}
+input[type=number]{-moz-appearance:textfield}input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+.qrs{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(180px,1fr))}
+.qr{border:1px solid var(--line);border-radius:var(--r);padding:12px;display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;background:#fff;color:#15232C}
+.qr canvas,.qr img{max-width:150px}
+pre.mail{white-space:pre-wrap;background:var(--bg);border-radius:8px;padding:12px;font-family:var(--f-body);font-size:.9rem;margin:0;user-select:all}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+
+<header class="top">
+  <div class="top-in">
+    <img class="logo" alt="Mangold Reinigungsarbeiten" src="data:image/png;base64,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">
+    <div class="brandname"><b>Materialmelder</b><small id="sub">Mangold Reinigungsarbeiten</small></div>
+    <div class="sp"></div>
+    <button class="pillbtn" id="roleBtn" hidden></button>
+  </div>
+  <nav class="tabs" id="tabs"></nav>
+</header>
+<main id="main"><div class="empty">Daten werden geladen …</div></main>
+<dialog id="dlg"><form class="dlg" id="dlgForm" method="dialog"></form></dialog>
+<div class="toast" id="toast" hidden></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>
+"use strict";
+const SEED = {"customers":[{"id":"c1","name":"Beispielkunde (bitte umbenennen)","contact":"","note":""}],"suppliers":[{"id":"sup1","name":"Lieferant 1 (Name eintragen)","email":"","phone":"","note":"Alle Artikel aus der sevdesk-Liste"}],"materials":[{"id":"m330451","articleNo":"330451","name":"PapierKüchenrollen - FRIPA Glücksblatt","unit":"Pack","supplierId":"sup1","price":3.78},{"id":"m564022","articleNo":"564022","name":"PapierHandtücher - MC Plus² - 2lg.","unit":"Kart","supplierId":"sup1","price":22.61},{"id":"m885606","articleNo":"885606","name":"PapierHandtücher - TORK PeakServe®","unit":"Pack","supplierId":"sup1","price":51.18},{"id":"m561632","articleNo":"561632","name":"Toilettenpapier - MPAPER TOP³ - 3lg.","unit":"Pack","supplierId":"sup1","price":29.33},{"id":"m098754","articleNo":"098754","name":"HandDesinfektion - LYSOFORM AHD","unit":"Kan","supplierId":"sup1","price":25.13},{"id":"m790258","articleNo":"790258","name":"Müllbeutel 30l - LDPE - 50St.","unit":"Rol","supplierId":"sup1","price":1.6},{"id":"m000468","articleNo":"000468","name":"Müllbeutel 90l - DEISS 36026 - 50St.","unit":"Rol","supplierId":"sup1","price":2.44},{"id":"m461791","articleNo":"461791","name":"Einweghandschuhe - MEDITRADE Nitril","unit":"Stk","supplierId":"sup1","price":3.28},{"id":"m000845","articleNo":"000845","name":"SpenderServietten - SUPERIOR - 9000Bl.","unit":"Kart","supplierId":"sup1","price":48.66},{"id":"m913084","articleNo":"913084","name":"Arbeitshandschuhe - OX ON Recycling","unit":"Pack","supplierId":"sup1","price":25.97},{"id":"m913091","articleNo":"913091","name":"Arbeitshandschuhe - OX ON Recycling","unit":"Pack","supplierId":"sup1","price":25.97},{"id":"m208914","articleNo":"208914","name":"Arbeitshandschuhe - OX ON FlexBasic","unit":"Pack","supplierId":"sup1","price":8.32},{"id":"m166218","articleNo":"166218","name":"PapierHandtücher - GRÜN - 1lg. - 5000Bl.","unit":"Kart","supplierId":"sup1","price":16.72},{"id":"m894232","articleNo":"894232","name":"Getränke - ALOISIUS Gourmet - Natur","unit":"Kiste","supplierId":"sup1","price":6.64},{"id":"m894231","articleNo":"894231","name":"Getränke - ALOISIUS Gourmet - SANFT","unit":"Kiste","supplierId":"sup1","price":6.89},{"id":"m894236","articleNo":"894236","name":"Getränke - ALOISIUS Gourmet - Limo/Saft","unit":"Kiste","supplierId":"sup1","price":9.16},{"id":"m916801","articleNo":"916801","name":"Arbeitshandschuhe - OX ON Recycling","unit":"Pack","supplierId":"sup1","price":25.97},{"id":"m216172","articleNo":"216172","name":"Spülmaschinen Tabs - CLASSIC - 60St.","unit":"Stk","supplierId":"sup1","price":3.78},{"id":"m461111","articleNo":"461111","name":"HandSchutzCreme - MEDITRADE Gentle","unit":"Stk","supplierId":"sup1","price":4.96},{"id":"m440116","articleNo":"440116","name":"HautPflegeCreme - MEDITRADE Gentle","unit":"Stk","supplierId":"sup1","price":4.12},{"id":"m403016","articleNo":"403016","name":"Abfallsäcke 120l - DEISS 40301 blau - Rl/","unit":"Rol","supplierId":"sup1","price":8.32},{"id":"m101450","articleNo":"101450","name":"SeifenCremePatrone - HERWE Azuderm","unit":"Stk","supplierId":"sup1","price":16.72},{"id":"m103997","articleNo":"103997","name":"SeifenCremePatrone - HERWE Sedasan","unit":"Stk","supplierId":"sup1","price":14.2},{"id":"m011415","articleNo":"011415","name":"SeifenSchaumPatrone - CWS komp.","unit":"Stk","supplierId":"sup1","price":2.1},{"id":"m056217","articleNo":"056217","name":"HandSchutzCreme - HARTMANN","unit":"Stk","supplierId":"sup1","price":10.84},{"id":"m085972","articleNo":"085972","name":"HautPflegeCreme - HARTMANN","unit":"Stk","supplierId":"sup1","price":5.46},{"id":"m055420","articleNo":"055420","name":"BodenGrundReiniger - WETROK Antiwax","unit":"Kan","supplierId":"sup1","price":25.85},{"id":"m600114","articleNo":"600114","name":"Wischtücher - SITO Küchentuch Wischfix","unit":"Stk","supplierId":"sup1","price":2.52},{"id":"m060052","articleNo":"060052","name":"PapierHandtuchRollen - HP Zellstoff - 2lg.","unit":"Pack","supplierId":"sup1","price":23.53},{"id":"m894230","articleNo":"894230","name":"Getränke - ALOISIUS Gourmet - Wasser","unit":"Kiste","supplierId":"sup1","price":6.64},{"id":"m250168","articleNo":"250168","name":"PapierKüchenrollen - PREMIUM - 3lg. - 4Rl.","unit":"Pack","supplierId":"sup1","price":2.69},{"id":"m332615","articleNo":"332615","name":"PapierKüchenrollen - FRIPA","unit":"Stk","supplierId":"sup1","price":20.08},{"id":"m512861","articleNo":"512861","name":"Abfallsäcke 120l+ - PAKUFOL TYP 60 SW","unit":"Rol","supplierId":"sup1","price":3.36},{"id":"m110025","articleNo":"110025","name":"SeifenCremePatrone - HERWE Azuderm","unit":"Stk","supplierId":"sup1","price":11.68},{"id":"m112862","articleNo":"112862","name":"Abfallsäcke 120l+ - PAKUFOL TYP 70 BL","unit":"Rol","supplierId":"sup1","price":3.78},{"id":"m226772","articleNo":"226772","name":"Arbeitshandschuhe - OX ON Recycling","unit":"Pack","supplierId":"sup1","price":29.33},{"id":"m226802","articleNo":"226802","name":"Arbeitshandschuhe - OX ON Recycling","unit":"Pack","supplierId":"sup1","price":29.33},{"id":"m000010","articleNo":"000010","name":"HandGeschirrSpülmittel - PETRA Spülfix","unit":"Flas","supplierId":"sup1","price":1.6},{"id":"m000050","articleNo":"000050","name":"HandGeschirrSpülmittel - PETRA Spülfix","unit":"Kan","supplierId":"sup1","price":6.64},{"id":"m332677","articleNo":"332677","name":"Toilettenpapier - TISSSUE EXPERT - 3lg.","unit":"Pack","supplierId":"sup1","price":29.33},{"id":"m461784","articleNo":"461784","name":"Einweghandschuhe - MEDITRADE Nitril","unit":"Stk","supplierId":"sup1","price":3.28},{"id":"m226741","articleNo":"226741","name":"Arbeitshandschuhe - OX ON Recycling","unit":"Pack","supplierId":"sup1","price":29.33},{"id":"m799375","articleNo":"799375","name":"Müllbeutel 30l extra - LDPE - 50St.","unit":"Rol","supplierId":"sup1","price":1.6},{"id":"m600417","articleNo":"600417","name":"Oberflächenvorbehandlung - FT 300 - 20l","unit":"Kan","supplierId":"sup1","price":159.58},{"id":"m712910","articleNo":"712910","name":"Abfallsäcke 120+ - DEISS 20304 PoCoRe","unit":"Rol","supplierId":"sup1","price":3.78}],"buildings":[{"id":"b1","customerId":"c1","name":"Gebäude 1","address":"","storageNote":"Vorratslager"},{"id":"b2","customerId":"c1","name":"Gebäude 2","address":"","storageNote":"Vorratslager"},{"id":"b3","customerId":"c1","name":"Gebäude 3","address":"","storageNote":"Vorratslager"}],"areas":[{"id":"a11","buildingId":"b1","name":"Sanitär EG","items":[{"materialId":"m561632","soll":8},{"materialId":"m564022","soll":3},{"materialId":"m101450","soll":2},{"materialId":"m098754","soll":1},{"materialId":"m790258","soll":2}]},{"id":"a12","buildingId":"b1","name":"Küche","items":[{"materialId":"m216172","soll":2},{"materialId":"m000010","soll":2},{"materialId":"m330451","soll":4},{"materialId":"m600114","soll":3},{"materialId":"m000468","soll":2},{"materialId":"m894230","soll":2}]},{"id":"a13","buildingId":"b1","name":"Büro 1. OG","items":[{"materialId":"m790258","soll":2},{"materialId":"m403016","soll":1}]},{"id":"a21","buildingId":"b2","name":"Sanitär EG","items":[{"materialId":"m561632","soll":8},{"materialId":"m564022","soll":3},{"materialId":"m101450","soll":2},{"materialId":"m098754","soll":1},{"materialId":"m790258","soll":2}]},{"id":"a22","buildingId":"b2","name":"Küche","items":[{"materialId":"m216172","soll":2},{"materialId":"m000010","soll":2},{"materialId":"m330451","soll":4},{"materialId":"m600114","soll":3},{"materialId":"m000468","soll":2},{"materialId":"m894230","soll":2}]},{"id":"a23","buildingId":"b2","name":"Büro 1. OG","items":[{"materialId":"m790258","soll":2},{"materialId":"m403016","soll":1}]},{"id":"a31","buildingId":"b3","name":"Sanitär EG","items":[{"materialId":"m561632","soll":8},{"materialId":"m564022","soll":3},{"materialId":"m101450","soll":2},{"materialId":"m098754","soll":1},{"materialId":"m790258","soll":2}]},{"id":"a32","buildingId":"b3","name":"Küche","items":[{"materialId":"m216172","soll":2},{"materialId":"m000010","soll":2},{"materialId":"m330451","soll":4},{"materialId":"m600114","soll":3},{"materialId":"m000468","soll":2},{"materialId":"m894230","soll":2}]},{"id":"a33","buildingId":"b3","name":"Büro 1. OG","items":[{"materialId":"m790258","soll":2},{"materialId":"m403016","soll":1}]}],"employees":[{"id":"e1","name":"Mitarbeiter A (Beispiel)","phone":""},{"id":"e2","name":"Mitarbeiter B (Beispiel)","phone":""}],"tasks":[{"id":"t1","areaId":"a11","title":"Unterhaltsreinigung Sanitär","weekdays":[2,4,5],"employeeIds":["e1"],"minutes":60},{"id":"t2","areaId":"a12","title":"Küche reinigen","weekdays":[1,2,3,4,5],"employeeIds":["e2"],"minutes":30},{"id":"t3","areaId":"a21","title":"Unterhaltsreinigung Sanitär","weekdays":[1,3,5],"employeeIds":["e1","e2"],"minutes":45}],"stock":[{"id":"b1-m561632","buildingId":"b1","materialId":"m561632","qty":12,"min":4,"max":12},{"id":"b1-m564022","buildingId":"b1","materialId":"m564022","qty":5,"min":2,"max":5},{"id":"b1-m101450","buildingId":"b1","materialId":"m101450","qty":4,"min":2,"max":4},{"id":"b1-m098754","buildingId":"b1","materialId":"m098754","qty":2,"min":1,"max":2},{"id":"b1-m790258","buildingId":"b1","materialId":"m790258","qty":6,"min":2,"max":6},{"id":"b1-m216172","buildingId":"b1","materialId":"m216172","qty":4,"min":2,"max":4},{"id":"b1-m000010","buildingId":"b1","materialId":"m000010","qty":4,"min":2,"max":4},{"id":"b1-m330451","buildingId":"b1","materialId":"m330451","qty":6,"min":2,"max":6},{"id":"b1-m600114","buildingId":"b1","materialId":"m600114","qty":5,"min":2,"max":5},{"id":"b1-m000468","buildingId":"b1","materialId":"m000468","qty":4,"min":2,"max":4},{"id":"b1-m894230","buildingId":"b1","materialId":"m894230","qty":4,"min":2,"max":4},{"id":"b1-m403016","buildingId":"b1","materialId":"m403016","qty":2,"min":1,"max":2},{"id":"b2-m561632","buildingId":"b2","materialId":"m561632","qty":12,"min":4,"max":12},{"id":"b2-m564022","buildingId":"b2","materialId":"m564022","qty":5,"min":2,"max":5},{"id":"b2-m101450","buildingId":"b2","materialId":"m101450","qty":4,"min":2,"max":4},{"id":"b2-m098754","buildingId":"b2","materialId":"m098754","qty":2,"min":1,"max":2},{"id":"b2-m790258","buildingId":"b2","materialId":"m790258","qty":6,"min":2,"max":6},{"id":"b2-m216172","buildingId":"b2","materialId":"m216172","qty":4,"min":2,"max":4},{"id":"b2-m000010","buildingId":"b2","materialId":"m000010","qty":4,"min":2,"max":4},{"id":"b2-m330451","buildingId":"b2","materialId":"m330451","qty":6,"min":2,"max":6},{"id":"b2-m600114","buildingId":"b2","materialId":"m600114","qty":5,"min":2,"max":5},{"id":"b2-m000468","buildingId":"b2","materialId":"m000468","qty":4,"min":2,"max":4},{"id":"b2-m894230","buildingId":"b2","materialId":"m894230","qty":4,"min":2,"max":4},{"id":"b2-m403016","buildingId":"b2","materialId":"m403016","qty":2,"min":1,"max":2},{"id":"b3-m561632","buildingId":"b3","materialId":"m561632","qty":12,"min":4,"max":12},{"id":"b3-m564022","buildingId":"b3","materialId":"m564022","qty":5,"min":2,"max":5},{"id":"b3-m101450","buildingId":"b3","materialId":"m101450","qty":4,"min":2,"max":4},{"id":"b3-m098754","buildingId":"b3","materialId":"m098754","qty":2,"min":1,"max":2},{"id":"b3-m790258","buildingId":"b3","materialId":"m790258","qty":6,"min":2,"max":6},{"id":"b3-m216172","buildingId":"b3","materialId":"m216172","qty":4,"min":2,"max":4},{"id":"b3-m000010","buildingId":"b3","materialId":"m000010","qty":4,"min":2,"max":4},{"id":"b3-m330451","buildingId":"b3","materialId":"m330451","qty":6,"min":2,"max":6},{"id":"b3-m600114","buildingId":"b3","materialId":"m600114","qty":5,"min":2,"max":5},{"id":"b3-m000468","buildingId":"b3","materialId":"m000468","qty":4,"min":2,"max":4},{"id":"b3-m894230","buildingId":"b3","materialId":"m894230","qty":4,"min":2,"max":4},{"id":"b3-m403016","buildingId":"b3","materialId":"m403016","qty":2,"min":1,"max":2}],"settings":[{"id":"app","company":"Mangold Reinigungsarbeiten","signature":"Mangold Reinigungsarbeiten","appUrl":""}]};
+const COLS=["customers","buildings","areas","suppliers","materials","employees","tasks","stock","reports","timelogs","orders","settings"];
+const S={}; COLS.forEach(c=>S[c]={});
+let mode="local", db=null, userApi=null, isAdmin=true, loaded=false;
+const UI={view:null, adminTab:"start", empTab:"heute", stamm:"objekte", building:null, areaSel:null, week:0, month:null, empFilter:"", lastReport:null};
+
+/* ---------- Hilfsfunktionen ---------- */
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const uid=p=>p+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const num=v=>{const n=parseFloat(String(v).replace(",","."));return isFinite(n)?n:0};
+const eur=v=>(v||0).toLocaleString("de-DE",{style:"currency",currency:"EUR"});
+const fmtN=v=>(Math.round((v||0)*100)/100).toLocaleString("de-DE");
+const pad=n=>String(n).padStart(2,"0");
+const dayKey=d=>d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());
+const today=()=>dayKey(new Date());
+const wd=d=>((d.getDay()+6)%7)+1; // Mo=1 … So=7
+const WD=["","Mo","Di","Mi","Do","Fr","Sa","So"];
+const hm=iso=>iso?new Date(iso).toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"}):"–";
+const dDE=k=>{if(!k)return"";const [y,m,d]=k.split("-");return d+"."+m+"."+y};
+const mins=(a,b)=>a&&b?Math.max(0,Math.round((new Date(b)-new Date(a))/60000)):0;
+const hhmm=m=>Math.floor(m/60)+":"+pad(m%60)+" h";
+const list=c=>Object.values(S[c]);
+const byName=(a,b)=>String(a.name||"").localeCompare(String(b.name||""),"de");
+const ls={get(k){try{return localStorage.getItem(k)}catch{return null}},set(k,v){try{localStorage.setItem(k,v)}catch{}}};
+function toast(t){const el=$("#toast");el.textContent=t;el.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>el.hidden=true,2600)}
+const settings=()=>S.settings.app||{company:"Mangold Reinigungsarbeiten",signature:"Mangold Reinigungsarbeiten",appUrl:""};
+const areaPath=a=>{const b=S.buildings[a?.buildingId];const c=b&&S.customers[b.customerId];return [c?.name,b?.name].filter(Boolean).join(" · ")};
+
+/* ---------- Datenhaltung ---------- */
+async function save(col,obj){
+  const o=JSON.parse(JSON.stringify(obj)); S[col][o.id]=o;
+  if(mode==="db"){const {id,...rest}=o; try{await db.collection(col).doc(id).set(rest)}catch(e){toast("Speichern fehlgeschlagen: "+(e.message||e.code||e))}}
+  else persistLocal();
+  scheduleRender();
+}
+async function del(col,id){
+  delete S[col][id];
+  if(mode==="db"){try{await db.collection(col).doc(id).delete()}catch(e){toast("Löschen fehlgeschlagen")}}
+  else persistLocal();
+  scheduleRender();
+}
+function persistLocal(){ls.set("mr-proto-v1",JSON.stringify(S))}
+function loadLocal(){
+  let data=null; try{data=JSON.parse(ls.get("mr-proto-v1")||"null")}catch{}
+  if(data&&data.materials){COLS.forEach(c=>S[c]=data[c]||{})}
+  else{COLS.forEach(c=>{S[c]={};(SEED[c]||[]).forEach(o=>S[c][o.id]=JSON.parse(JSON.stringify(o)))});persistLocal()}
+}
+async function boot(){
+  if(window.claude&&window.claude.use){
+    try{db=await window.claude.use("db")}catch{db=null}
+    try{userApi=await window.claude.use("user")}catch{userApi=null}
+  }
+  if(db){
+    mode="db";
+    isAdmin = userApi? !!(await userApi.canEdit().catch(()=>false)) : false;
+    let pending=COLS.length;
+    const timer=setTimeout(()=>{if(!loaded){$("#main").innerHTML='<div class="empty">Die Daten sind gerade nicht erreichbar. Bitte Verbindung prüfen.</div>'}},10000);
+    COLS.forEach(c=>{
+      let first=true;
+      db.collection(c).onSnapshot(snap=>{
+        const m={}; snap.docs.forEach(d=>{m[d.id]=Object.assign({id:d.id},JSON.parse(JSON.stringify(d.data())))}); S[c]=m;
+        if(first&&!snap.metadata.fromCache){first=false;if(--pending===0){loaded=true;clearTimeout(timer)}}
+        if(pending<=0||loaded){loaded=true;scheduleRender()}
+      },e=>{toast("Datenverbindung unterbrochen ("+(e.code||"")+")")});
+    });
+  } else {
+    mode="local"; loadLocal(); loaded=true; render();
+  }
+}
+/* Neuzeichnen nicht während einer Eingabe */
+let rq=0, deferred=false;
+function scheduleRender(){if(rq)return;rq=requestAnimationFrame(()=>{rq=0;const a=document.activeElement;if(a&&a.matches("input,select,textarea")&&$("#main").contains(a)){deferred=true;return}render()})}
+document.addEventListener("focusout",()=>{if(deferred){deferred=false;setTimeout(scheduleRender,250)}});
+
+/* ---------- Geschäftslogik ---------- */
+const stockId=(b,m)=>b+"-"+m;
+function stockState(s){if(!s)return"none";if(s.qty<=0)return"bad";if(s.qty<s.min)return"warn";return"ok"}
+async function ensureOrderLine(buildingId,materialId){
+  const s=S.stock[stockId(buildingId,materialId)]; const m=S.materials[materialId];
+  if(!s||!m)return null;
+  if(!(s.qty<s.min))return null;
+  const target=s.max>s.min?s.max:Math.max(s.min*2,1);
+  const qty=Math.max(1,Math.ceil(target-s.qty));
+  const supplierId=m.supplierId||"none";
+  let o=list("orders").find(o=>o.status==="entwurf"&&o.buildingId===buildingId&&o.supplierId===supplierId);
+  if(!o)o={id:uid("o"),status:"entwurf",buildingId,supplierId,lines:[],createdAt:new Date().toISOString()};
+  else o=JSON.parse(JSON.stringify(o));
+  const ex=o.lines.find(l=>l.materialId===materialId);
+  if(ex){if(ex.auto!==false)ex.qty=qty}else o.lines.push({materialId,qty,auto:true});
+  o.updatedAt=new Date().toISOString();
+  await save("orders",o); return o;
+}
+async function submitReport(areaId,employeeId,rests){
+  const a=S.areas[areaId]; const lines=[]; const orders=new Set(); const warnings=[];
+  for(const it of a.items||[]){
+    const r=rests[it.materialId]; if(r===undefined||r===""||r===null)continue;
+    const rest=Math.max(0,num(r)); const refill=Math.max(0,it.soll-rest);
+    lines.push({materialId:it.materialId,soll:it.soll,rest,refill});
+    if(refill>0){
+      const sid=stockId(a.buildingId,it.materialId); const s=S.stock[sid];
+      if(s){const ns=Object.assign({},s,{qty:Math.max(0,s.qty-refill)}); if(s.qty-refill<0)warnings.push(S.materials[it.materialId]?.name);
+        await save("stock",ns); const o=await ensureOrderLine(a.buildingId,it.materialId); if(o)orders.add(o.id)}
+    }
+  }
+  const rep={id:uid("r"),areaId,buildingId:a.buildingId,customerId:S.buildings[a.buildingId]?.customerId||"",employeeId,at:new Date().toISOString(),date:today(),lines};
+  await save("reports",rep);
+  return {rep,orders:[...orders],warnings};
+}
+async function checkAllStock(){let n=0;for(const s of list("stock")){if(s.qty<s.min){await ensureOrderLine(s.buildingId,s.materialId);n++}}toast(n?n+" Artikel unter Mindestbestand: Bestellvorschläge aktualisiert":"Alle Bestände sind über dem Mindestbestand")}
+
+/* ---------- Rahmen & Navigation ---------- */
+function currentView(){if(!isAdmin)return"emp";return UI.view||(ls.get("mr-view")||"admin")}
+function setView(v){UI.view=v;ls.set("mr-view",v);render()}
+const ADMIN_TABS=[["start","Übersicht"],["bestellungen","Bestellungen"],["lager","Lager"],["plan","Einsatzplan"],["zeiten","Arbeitszeiten"],["auswertung","Auswertung"],["stamm","Stammdaten"]];
+const EMP_TABS=[["heute","Heute"],["melden","Bestand melden"]];
+function renderChrome(){
+  const v=currentView(); const rb=$("#roleBtn");
+  rb.hidden=!isAdmin; rb.textContent=v==="admin"?"Zur Mitarbeiter-App":"Zur Verwaltung";
+  rb.onclick=()=>setView(v==="admin"?"emp":"admin");
+  const tabs=v==="admin"?ADMIN_TABS:EMP_TABS; const cur=v==="admin"?UI.adminTab:UI.empTab;
+  $("#tabs").innerHTML=tabs.map(([k,l])=>`<button data-tab="${k}" ${k===cur?'aria-current="page"':""}>${esc(l)}${k==="bestellungen"?badgeOrders():""}</button>`).join("");
+  $("#tabs").querySelectorAll("button").forEach(b=>b.onclick=()=>{if(v==="admin")UI.adminTab=b.dataset.tab;else UI.empTab=b.dataset.tab;render();window.scrollTo(0,0)});
+  $("#sub").textContent=settings().company;
+}
+function badgeOrders(){const n=list("orders").filter(o=>o.status==="entwurf").length;return n?` <span class="chip warn">${n}</span>`:""}
+function render(){
+  if(!loaded)return;
+  readHash();
+  renderChrome();
+  const v=currentView(); const m=$("#main");
+  try{
+    if(v==="admin"){({start:vStart,bestellungen:vOrders,lager:vStock,plan:vPlan,zeiten:vTimes,auswertung:vEval,stamm:vStamm})[UI.adminTab](m)}
+    else vEmployee(m);
+  }catch(e){console.error(e);m.innerHTML='<div class="empty">Fehler bei der Anzeige: '+esc(e.message)+'</div>'}
+}
+function readHash(){const h=(location.hash||"").slice(1);const mt=h.match(/^bereich-([A-Za-z0-9]+)$/);if(mt&&S.areas[mt[1]]&&UI.hashDone!==h){UI.hashDone=h;UI.areaSel=mt[1];UI.empTab="melden";UI.view="emp"}}
+window.addEventListener("hashchange",()=>{UI.hashDone=null;render()});
+
+/* ---------- Mitarbeiter-Ansicht ---------- */
+function me(){const id=ls.get("mr-emp");return id&&S.employees[id]?S.employees[id]:null}
+function vEmployee(m){
+  const e=me();
+  if(!e){
+    const emps=list("employees").sort(byName);
+    m.innerHTML=`<div class="card"><h2>Wer bist du?</h2><p class="muted small">Einmal auswählen, das Handy merkt es sich.</p>
+      <div class="grid">${emps.map(x=>`<button class="btn big" data-e="${esc(x.id)}">${esc(x.name)}</button>`).join("")||'<div class="empty">Noch keine Mitarbeiter angelegt. Die Verwaltung legt sie unter Stammdaten an.</div>'}</div></div>`;
+    m.querySelectorAll("[data-e]").forEach(b=>b.onclick=()=>{ls.set("mr-emp",b.dataset.e);render()});
+    return;
+  }
+  const head=`<div class="row between"><span class="small muted">Angemeldet: <b style="color:var(--fg)">${esc(e.name)}</b></span><button class="btn sm" id="chg">Wechseln</button></div>`;
+  if(UI.empTab==="heute"){
+    const d=new Date(), k=today();
+    const tasks=list("tasks").filter(t=>(t.weekdays||[]).includes(wd(d))&&(!(t.employeeIds||[]).length||t.employeeIds.includes(e.id)));
+    const items=tasks.map(t=>{const a=S.areas[t.areaId];const log=S.timelogs[k+"_"+t.id+"_"+e.id];const st=log?(log.end?"done":"run"):"";
+      return `<div class="task ${st}"><div class="where">${esc(areaPath(a))}</div><h3>${esc(a?.name||"Bereich")} · ${esc(t.title)}</h3>
+      ${st==="done"?`<div class="row"><span class="chip ok">Erledigt</span><span class="small">${hm(log.start)}–${hm(log.end)} Uhr · ${hhmm(mins(log.start,log.end))}</span></div>
+        <button class="btn" data-rep="${esc(t.areaId)}">Bestand für diesen Bereich melden</button>`
+      :st==="run"?`<div class="row"><span class="chip info">Läuft seit ${hm(log.start)} Uhr</span></div><button class="btn big primary" data-end="${esc(t.id)}">Aufgabe beenden</button>`
+      :`<div class="small muted">Geplant: ${t.minutes?t.minutes+" Min.":"–"}</div><button class="btn big leaf" data-start="${esc(t.id)}">Aufgabe starten</button>`}</div>`}).join("");
+    const free=list("timelogs").filter(l=>l.employeeId===e.id&&!l.taskId&&(!l.end||l.date===k)).sort((a,b)=>(a.start||"").localeCompare(b.start||""));
+    const freeHtml=free.map(l=>{const a=S.areas[l.areaId];return `<div class="task ${l.end?"done":"run"}"><div class="where">${esc(areaPath(a))}</div><h3>${esc(a?.name||"Bereich")} · ${esc(l.note||"Einsatz ohne Plan")}</h3>
+      ${l.end?`<div class="row"><span class="chip ok">Erledigt</span><span class="small">${hm(l.start)}–${hm(l.end)} Uhr · ${hhmm(mins(l.start,l.end))}</span></div>`:`<div class="row"><span class="chip info">Läuft seit ${hm(l.start)} Uhr</span></div><button class="btn big primary" data-fend="${esc(l.id)}">Einsatz beenden</button>`}</div>`}).join("");
+    let next="";
+    if(!items){for(let i=1;i<=7&&!next;i++){const nd=new Date(d);nd.setDate(d.getDate()+i);const nt=list("tasks").filter(t=>(t.weekdays||[]).includes(wd(nd))&&(!(t.employeeIds||[]).length||t.employeeIds.includes(e.id)));
+      if(nt.length)next=`<div class="small muted">Nächster Einsatz: <b style="color:var(--fg)">${WD[wd(nd)]} ${dDE(dayKey(nd))}</b>, ${nt.map(t=>esc(S.areas[t.areaId]?.name||"")+" ("+esc(S.buildings[S.areas[t.areaId]?.buildingId]?.name||"")+")").join(", ")}</div>`}}
+    m.innerHTML=`${head}<div class="card"><div class="row between"><h2>Heute, ${WD[wd(d)]} ${dDE(k)}</h2></div>
+      ${items||'<div class="empty">Für heute sind dir keine Aufgaben zugeteilt.</div>'}${next}${freeHtml}
+      <details><summary class="small" style="cursor:pointer">Einsatz ohne Plan starten (z.B. Vertretung, Sonderreinigung)</summary>
+        <div class="row" style="margin-top:8px"><select id="freeA" style="flex:1;min-width:180px">${areaOptions("")}</select><button class="btn leaf" id="freeGo">Starten</button></div></details>
+      <p class="small muted">Start und Ende werden mit Uhrzeit gespeichert und dienen als Arbeitszeitnachweis.</p></div>`;
+    m.querySelectorAll("[data-start]").forEach(b=>b.onclick=async()=>{const t=S.tasks[b.dataset.start];await save("timelogs",{id:k+"_"+t.id+"_"+e.id,date:k,taskId:t.id,areaId:t.areaId,employeeId:e.id,start:new Date().toISOString(),end:null});toast("Gestartet um "+hm(new Date().toISOString())+" Uhr")});
+    m.querySelectorAll("[data-end]").forEach(b=>b.onclick=async()=>{const l=Object.assign({},S.timelogs[k+"_"+b.dataset.end+"_"+e.id]);l.end=new Date().toISOString();await save("timelogs",l);toast("Beendet. Danke!")});
+    const fg=$("#freeGo"); if(fg)fg.onclick=async()=>{const aid=$("#freeA").value;if(!aid)return;await save("timelogs",{id:uid("l"),date:k,taskId:"",areaId:aid,employeeId:e.id,start:new Date().toISOString(),end:null,note:"Einsatz ohne Plan"});toast("Gestartet um "+hm(new Date().toISOString())+" Uhr")};
+    m.querySelectorAll("[data-fend]").forEach(b=>b.onclick=async()=>{const l=Object.assign({},S.timelogs[b.dataset.fend]);l.end=new Date().toISOString();await save("timelogs",l);toast("Beendet. Danke!")});
+    m.querySelectorAll("[data-rep]").forEach(b=>b.onclick=()=>{UI.areaSel=b.dataset.rep;UI.empTab="melden";UI.lastReport=null;render()});
+  } else {
+    if(UI.lastReport){
+      const r=UI.lastReport; const a=S.areas[r.rep.areaId]; const fill=r.rep.lines.filter(l=>l.refill>0);
+      m.innerHTML=`<div class="card"><h2>Danke, Meldung gespeichert</h2><div class="muted small">${esc(areaPath(a))} · ${esc(a?.name)}</div>
+        ${fill.length?`<div class="label">Bitte aus dem Lager auffüllen</div><div>${fill.map(l=>{const mt=S.materials[l.materialId];return `<div class="mat"><div class="nm"><b>${esc(mt?.name)}</b><span class="small muted">Rest ${fmtN(l.rest)} → Soll ${fmtN(l.soll)}</span></div><b>${fmtN(l.refill)} ${esc(mt?.unit)}</b></div>`}).join("")}</div>`:'<div class="note">Alles ist voll, nichts aufzufüllen.</div>'}
+        ${r.warnings.length?`<div class="note">Laut System reicht der Lagerbestand nicht für: ${esc(r.warnings.join(", "))}. Die Verwaltung ist informiert.</div>`:""}
+        <button class="btn big primary" id="again">Weiteren Bereich melden</button></div>`;
+      $("#again").onclick=()=>{UI.lastReport=null;UI.areaSel=null;render()};
+      return;
+    }
+    const a=UI.areaSel&&S.areas[UI.areaSel];
+    if(!a){
+      const groups=list("buildings").sort(byName).map(b=>{const as=list("areas").filter(x=>x.buildingId===b.id).sort(byName);if(!as.length)return"";
+        return `<div class="label">${esc(S.customers[b.customerId]?.name||"")} · ${esc(b.name)}</div><div class="grid">${as.map(x=>`<button class="btn big" data-a="${esc(x.id)}">${esc(x.name)}</button>`).join("")}</div>`}).join("");
+      m.innerHTML=`${head}<div class="card"><h2>Welcher Bereich?</h2><p class="small muted">Oder einfach den QR-Code im Bereich scannen.</p>${groups||'<div class="empty">Noch keine Bereiche angelegt.</div>'}</div>`;
+      m.querySelectorAll("[data-a]").forEach(b=>b.onclick=()=>{UI.areaSel=b.dataset.a;render()});
+    } else {
+      const items=(a.items||[]).filter(i=>S.materials[i.materialId]);
+      m.innerHTML=`${head}<form class="card" id="repF"><div><div class="where small muted">${esc(areaPath(a))}</div><h2>${esc(a.name)}</h2></div>
+        <p class="small muted">Trage den Restbestand ein, der noch im Bereich ist. Leer lassen, wenn du ein Material nicht geprüft hast.</p>
+        <div>${items.map(i=>{const mt=S.materials[i.materialId];return `<div class="mat"><div class="nm"><b>${esc(mt.name)}</b><span class="small muted">Soll: ${fmtN(i.soll)} ${esc(mt.unit)}</span></div>
+          <div class="step"><button type="button" data-d="-1" data-m="${esc(i.materialId)}" aria-label="weniger">−</button><input type="number" inputmode="decimal" min="0" id="r_${esc(i.materialId)}" name="${esc(i.materialId)}" placeholder="–"><button type="button" data-d="1" data-m="${esc(i.materialId)}" aria-label="mehr">+</button></div></div>`}).join("")||'<div class="empty">Für diesen Bereich sind noch keine Materialien hinterlegt.</div>'}</div>
+        <div class="row"><button type="button" class="btn" id="back">Anderer Bereich</button><button type="button" class="btn" id="allfull">Alles voll</button></div>
+        <button class="btn big primary" ${items.length?"":"disabled"}>Meldung absenden</button></form>`;
+      m.querySelectorAll("[data-d]").forEach(b=>b.onclick=()=>{const inp=document.getElementById("r_"+b.dataset.m);const it=items.find(i=>i.materialId===b.dataset.m);let v=inp.value===""?(b.dataset.d==="-1"?it.soll:0):num(inp.value);v=Math.max(0,v+num(b.dataset.d));inp.value=v});
+      $("#allfull").onclick=()=>items.forEach(i=>document.getElementById("r_"+i.materialId).value=i.soll);
+      $("#back").onclick=()=>{UI.areaSel=null;history.replaceState(null,"",location.pathname+location.search);render()};
+      $("#repF").onsubmit=async ev=>{ev.preventDefault();const rests={};items.forEach(i=>{const v=document.getElementById("r_"+i.materialId).value;if(v!=="")rests[i.materialId]=v});
+        if(!Object.keys(rests).length){toast("Bitte mindestens einen Restbestand eintragen");return}
+        ev.submitter&&(ev.submitter.disabled=true);UI.lastReport=await submitReport(a.id,e.id,rests);render();window.scrollTo(0,0)};
+    }
+  }
+  const c=$("#chg"); if(c)c.onclick=()=>{ls.set("mr-emp","");render()};
+}
+
+/* ---------- Verwaltung: Übersicht ---------- */
+function vStart(m){
+  const drafts=list("orders").filter(o=>o.status==="entwurf"); const low=list("stock").filter(s=>s.qty<s.min);
+  const k=today(); const todays=[]; list("tasks").forEach(t=>{if((t.weekdays||[]).includes(wd(new Date())))todays.push(t)});
+  const logs=list("timelogs").filter(l=>l.date===k); const done=todays.filter(t=>logs.some(l=>l.taskId===t.id&&l.end)).length;
+  const reps=list("reports").sort((a,b)=>b.at.localeCompare(a.at)); const wk=reps.filter(r=>Date.now()-new Date(r.at)<7*864e5).length;
+  m.innerHTML=`${mode==="local"?'<div class="note">Demo-Modus: Die Daten liegen nur in diesem Browser. In der geteilten Version sehen alle dieselben Daten.</div>':""}
+  <div class="kpis"><div class="kpi"><b>${drafts.length}</b><span>Bestellvorschläge zur Freigabe</span></div><div class="kpi"><b>${low.length}</b><span>Artikel unter Mindestbestand</span></div>
+  <div class="kpi"><b>${done}/${todays.length}</b><span>Aufgaben heute erledigt</span></div><div class="kpi"><b>${wk}</b><span>Meldungen in 7 Tagen</span></div></div>
+  <div class="grid">
+   <div class="card"><div class="row between"><h3>Unter Mindestbestand</h3><button class="btn sm" id="goL">Zum Lager</button></div>
+    ${low.length?`<div class="tbl"><table><tr><th>Gebäude</th><th>Material</th><th class="num">Bestand</th><th class="num">Min</th></tr>${low.map(s=>`<tr><td>${esc(S.buildings[s.buildingId]?.name)}</td><td>${esc(S.materials[s.materialId]?.name)}</td><td class="num"><span class="chip ${stockState(s)}">${fmtN(s.qty)}</span></td><td class="num">${fmtN(s.min)}</td></tr>`).join("")}</table></div>`:'<div class="empty">Alle Bestände sind ausreichend.</div>'}</div>
+   <div class="card"><h3>Heute geplant</h3>${todays.length?todays.map(t=>{const a=S.areas[t.areaId];const l=logs.filter(x=>x.taskId===t.id);const st=l.some(x=>x.end)?'<span class="chip ok">erledigt</span>':l.length?'<span class="chip info">läuft</span>':'<span class="chip warn">offen</span>';
+     return `<div class="row between"><div><b>${esc(a?.name)}</b> <span class="small muted">${esc(S.buildings[a?.buildingId]?.name)} · ${esc(t.title)}</span></div>${st}</div>`}).join(""):'<div class="empty">Heute ist nichts geplant.</div>'}</div>
+  </div>
+  <div class="card"><h3>Letzte Meldungen</h3>${reps.length?`<div class="tbl"><table><tr><th>Zeit</th><th>Bereich</th><th>Mitarbeiter</th><th class="num">aufgefüllt</th></tr>${reps.slice(0,10).map(r=>{const a=S.areas[r.areaId];return `<tr><td>${dDE(r.date)} ${hm(r.at)}</td><td>${esc(S.buildings[r.buildingId]?.name)} · ${esc(a?.name)}</td><td>${esc(S.employees[r.employeeId]?.name)}</td><td class="num">${r.lines.filter(l=>l.refill>0).length} Pos.</td></tr>`}).join("")}</table></div>`:'<div class="empty">Noch keine Meldungen. Sie erscheinen hier, sobald ein Mitarbeiter einen Restbestand meldet.</div>'}</div>`;
+  $("#goL").onclick=()=>{UI.adminTab="lager";render()};
+}
+
+/* ---------- Verwaltung: Bestellungen ---------- */
+function orderMail(o){
+  const b=S.buildings[o.buildingId]; const sup=S.suppliers[o.supplierId]; const st=settings();
+  const lines=o.lines.map(l=>{const mt=S.materials[l.materialId];return `- ${fmtN(l.qty)} ${mt?.unit||""}  Art.-Nr. ${mt?.articleNo||"–"}  ${mt?.name||""}`}).join("\n");
+  const subject=`Bestellung ${st.company} – ${b?.name||""}`;
+  const body=`Sehr geehrte Damen und Herren,\n\nhiermit bestellen wir folgende Artikel:\n\n${lines}\n\nLieferadresse: ${b?.address||b?.name||""}\n\nVielen Dank und freundliche Grüße\n${st.signature}`;
+  return {to:sup?.email||"",subject,body};
+}
+function vOrders(m){
+  const os=list("orders").sort((a,b)=>(b.updatedAt||b.createdAt||"").localeCompare(a.updatedAt||a.createdAt||""));
+  const grp={entwurf:[],bestellt:[],geliefert:[]}; os.forEach(o=>(grp[o.status]||grp.entwurf).push(o));
+  const card=o=>{const b=S.buildings[o.buildingId];const sup=S.suppliers[o.supplierId];const sum=o.lines.reduce((s,l)=>s+l.qty*(S.materials[l.materialId]?.price||0),0);
+    return `<div class="card"><div class="row between"><div><h3>${esc(sup?.name||"Ohne Lieferant")}</h3><div class="small muted">Lieferung an ${esc(b?.name)} · ${o.status==="entwurf"?"Vorschlag vom "+dDE((o.createdAt||"").slice(0,10)):o.status==="bestellt"?"bestellt am "+dDE((o.orderedAt||"").slice(0,10)):"geliefert am "+dDE((o.deliveredAt||"").slice(0,10))}</div></div>
+      <span class="chip ${o.status==="entwurf"?"warn":o.status==="bestellt"?"info":"ok"}">${o.status==="entwurf"?"zur Freigabe":o.status==="bestellt"?"bestellt":"geliefert"}</span></div>
+      <div>${o.lines.map((l,i)=>{const mt=S.materials[l.materialId];const s=S.stock[stockId(o.buildingId,l.materialId)];return `<div class="mat"><div class="nm"><b>${esc(mt?.name)}</b><span class="small muted">Art.-Nr. ${esc(mt?.articleNo)} · Lager ${s?fmtN(s.qty)+" / Min "+fmtN(s.min):"–"}</span></div>
+        <div class="row" style="flex-wrap:nowrap">${o.status==="entwurf"?`<input class="n" type="number" min="0" id="q_${esc(o.id)}_${i}" value="${l.qty}" data-o="${esc(o.id)}" data-i="${i}" aria-label="Menge">`:`<b>${fmtN(l.qty)}</b>`}<span class="small">${esc(mt?.unit)}</span>${o.status==="entwurf"?`<button class="btn sm" data-rm="${esc(o.id)}" data-i="${i}" aria-label="Position entfernen">✕</button>`:""}</div></div>`}).join("")}</div>
+      <div class="row between"><span class="small muted">ca. ${eur(sum)} netto (letzter Rechnungspreis)</span><div class="row">
+      ${o.status==="entwurf"?`<button class="btn" data-addl="${esc(o.id)}">Position hinzufügen</button><button class="btn" data-mail="${esc(o.id)}">Mail ansehen</button><button class="btn primary" data-ok="${esc(o.id)}">Freigeben</button><button class="btn danger" data-del="${esc(o.id)}">Verwerfen</button>`
+       :o.status==="bestellt"?`<button class="btn" data-mail="${esc(o.id)}">Mail ansehen</button><button class="btn leaf" data-in="${esc(o.id)}">Wareneingang buchen</button>`:""}</div></div></div>`};
+  m.innerHTML=`<div class="row between"><h2>Bestellungen</h2><button class="btn" id="chk">Bestände jetzt prüfen</button></div>
+   <p class="small muted">Fällt ein Lagerbestand unter den Mindestbestand, entsteht hier automatisch ein Vorschlag, gebündelt je Lieferant und Gebäude. Nach deiner Freigabe öffnet sich die fertige Mail.</p>
+   ${grp.entwurf.map(card).join("")||'<div class="empty">Keine offenen Bestellvorschläge.</div>'}
+   ${grp.bestellt.length?'<h3>Bestellt, Lieferung offen</h3>'+grp.bestellt.map(card).join(""):""}
+   ${grp.geliefert.length?'<h3>Geliefert</h3>'+grp.geliefert.slice(0,10).map(card).join(""):""}`;
+  $("#chk").onclick=checkAllStock;
+  m.querySelectorAll("input[data-o]").forEach(inp=>inp.onchange=()=>{const o=JSON.parse(JSON.stringify(S.orders[inp.dataset.o]));const l=o.lines[+inp.dataset.i];l.qty=Math.max(0,num(inp.value));l.auto=false;save("orders",o)});
+  m.querySelectorAll("[data-rm]").forEach(b=>b.onclick=()=>{const o=JSON.parse(JSON.stringify(S.orders[b.dataset.rm]));o.lines.splice(+b.dataset.i,1);o.lines.length?save("orders",o):del("orders",o.id)});
+  m.querySelectorAll("[data-mail]").forEach(b=>b.onclick=()=>showMail(S.orders[b.dataset.mail],false));
+  m.querySelectorAll("[data-ok]").forEach(b=>b.onclick=()=>showMail(S.orders[b.dataset.ok],true));
+  m.querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>confirmBtn(b,()=>del("orders",b.dataset.del)));
+  m.querySelectorAll("[data-in]").forEach(b=>b.onclick=()=>confirmBtn(b,async()=>{const o=JSON.parse(JSON.stringify(S.orders[b.dataset.in]));for(const l of o.lines){const sid=stockId(o.buildingId,l.materialId);const s=S.stock[sid]||{id:sid,buildingId:o.buildingId,materialId:l.materialId,qty:0,min:0,max:0};await save("stock",Object.assign({},s,{qty:s.qty+l.qty}))}o.status="geliefert";o.deliveredAt=new Date().toISOString();await save("orders",o);toast("Wareneingang gebucht, Lager aktualisiert")},"Menge ins Lager buchen?"));
+  m.querySelectorAll("[data-addl]").forEach(b=>b.onclick=()=>{const o=S.orders[b.dataset.addl];const mats=list("materials").filter(x=>(x.supplierId||"none")===o.supplierId).sort(byName);
+    openDlg(`<h2>Position hinzufügen</h2><label class="f"><span>Material</span><select id="al_m">${mats.map(x=>`<option value="${esc(x.id)}">${esc(x.name)} (${esc(x.unit)})</option>`).join("")}</select></label><label class="f"><span>Menge</span><input type="number" id="al_q" value="1" min="1"></label>`,
+    async()=>{const c=JSON.parse(JSON.stringify(o));c.lines.push({materialId:$("#al_m").value,qty:num($("#al_q").value),auto:false});await save("orders",c)})});
+}
+function confirmBtn(b,fn,txt){if(b.dataset.armed){fn();return}b.dataset.armed="1";const old=b.textContent;b.textContent=txt||"Wirklich?";setTimeout(()=>{if(b.isConnected){b.textContent=old;delete b.dataset.armed}},3500)}
+function showMail(o,approve){
+  const ml=orderMail(o); const href=`mailto:${encodeURIComponent(ml.to)}?subject=${encodeURIComponent(ml.subject)}&body=${encodeURIComponent(ml.body)}`;
+  openDlg(`<h2>${approve?"Bestellung freigeben":"Bestellmail"}</h2>
+   <label class="f"><span>An</span><input type="text" readonly value="${esc(ml.to||"(beim Lieferanten noch keine E-Mail hinterlegt)")}"></label>
+   <label class="f"><span>Betreff</span><input type="text" readonly value="${esc(ml.subject)}"></label>
+   <pre class="mail" id="mailBody">${esc(ml.body)}</pre>
+   <div class="row"><button type="button" class="btn" id="cp">Text kopieren</button><a class="btn" href="${esc(href)}" target="_blank" rel="noopener">In Mail-Programm öffnen</a></div>
+   ${approve?'<p class="small muted">Mit „Als bestellt markieren“ wird der Vorschlag abgeschlossen. Die Mail verschickst du selbst aus deinem Mail-Programm.</p>':""}`,
+   approve?async()=>{const c=JSON.parse(JSON.stringify(o));c.status="bestellt";c.orderedAt=new Date().toISOString();await save("orders",c);toast("Als bestellt markiert")}:null, approve?"Als bestellt markieren":null);
+  $("#cp").onclick=async()=>{const t=`An: ${ml.to}\nBetreff: ${ml.subject}\n\n${ml.body}`;try{await navigator.clipboard.writeText(t);toast("Kopiert")}catch{const r=document.createRange();r.selectNodeContents($("#mailBody"));const s=getSelection();s.removeAllRanges();s.addRange(r);toast("Text markiert, bitte kopieren")}};
+}
+
+/* ---------- Verwaltung: Lager ---------- */
+function vStock(m){
+  const bs=list("buildings").sort(byName); if(!UI.building||!S.buildings[UI.building])UI.building=bs[0]?.id;
+  const b=S.buildings[UI.building];
+  const rows=list("stock").filter(s=>s.buildingId===UI.building).sort((x,y)=>byName(S.materials[x.materialId]||{},S.materials[y.materialId]||{}));
+  const have=new Set(rows.map(r=>r.materialId)); const avail=list("materials").filter(x=>!have.has(x.id)).sort(byName);
+  m.innerHTML=`<div class="row between"><h2>Lagerbestand</h2><select id="bSel" style="width:auto">${bs.map(x=>`<option value="${esc(x.id)}" ${x.id===UI.building?"selected":""}>${esc(S.customers[x.customerId]?.name||"")} · ${esc(x.name)}</option>`).join("")}</select></div>
+  <p class="small muted">Bestand, Mindestbestand und Zielbestand je Material im Vorratslager. Bestellt wird die Menge bis zum Zielbestand. Änderungen werden sofort gespeichert.</p>
+  ${b?`<div class="tbl"><table><tr><th>Material</th><th>Lieferant</th><th class="num">Bestand</th><th class="num">Min</th><th class="num">Ziel</th><th>Status</th><th></th></tr>
+   ${rows.map(s=>{const mt=S.materials[s.materialId];const st=stockState(s);return `<tr><td>${esc(mt?.name||"?")}<div class="small muted">${esc(mt?.articleNo)} · ${esc(mt?.unit)}</div></td><td class="small">${esc(S.suppliers[mt?.supplierId]?.name||"–")}</td>
+    ${["qty","min","max"].map(f=>`<td class="num"><input class="n" type="number" min="0" id="s_${esc(s.id)}_${f}" data-s="${esc(s.id)}" data-f="${f}" value="${s[f]??0}"></td>`).join("")}
+    <td><span class="chip ${st}">${st==="ok"?"ok":st==="warn"?"niedrig":"leer"}</span>${(()=>{const o=list("orders").find(o=>o.buildingId===s.buildingId&&o.status!=="geliefert"&&o.lines.some(l=>l.materialId===s.materialId));return o?` <span class="chip info">${o.status==="entwurf"?"Vorschlag":"bestellt"}</span>`:""})()}</td><td><button class="btn sm" data-rs="${esc(s.id)}" aria-label="aus Lager entfernen">✕</button></td></tr>`}).join("")||'<tr><td colspan="7" class="muted">Noch keine Materialien in diesem Lager.</td></tr>'}</table></div>
+  <div class="card"><h3>Material ins Lager aufnehmen</h3><div class="row"><select id="addM" style="flex:1;min-width:200px">${avail.map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join("")}</select><button class="btn" id="addS">Aufnehmen</button><button class="btn" id="fromAreas">Alle Bereichsmaterialien aufnehmen</button></div></div>`:'<div class="empty">Lege zuerst unter Stammdaten ein Gebäude an.</div>'}`;
+  const sel=$("#bSel"); if(sel)sel.onchange=()=>{UI.building=sel.value;render()};
+  m.querySelectorAll("input[data-s]").forEach(inp=>inp.onchange=async()=>{const s=Object.assign({},S.stock[inp.dataset.s]);s[inp.dataset.f]=Math.max(0,num(inp.value));await save("stock",s);if(s.qty<s.min){await ensureOrderLine(s.buildingId,s.materialId);toast("Unter Mindestbestand: Bestellvorschlag erstellt")}});
+  m.querySelectorAll("[data-rs]").forEach(b=>b.onclick=()=>confirmBtn(b,()=>del("stock",b.dataset.rs),"Entfernen?"));
+  const add=$("#addS"); if(add)add.onclick=()=>{const mid=$("#addM").value;if(!mid)return;save("stock",{id:stockId(UI.building,mid),buildingId:UI.building,materialId:mid,qty:0,min:1,max:2})};
+  const fa=$("#fromAreas"); if(fa)fa.onclick=async()=>{let n=0;for(const a of list("areas").filter(a=>a.buildingId===UI.building))for(const it of a.items||[]){const sid=stockId(UI.building,it.materialId);if(!S.stock[sid]){await save("stock",{id:sid,buildingId:UI.building,materialId:it.materialId,qty:0,min:Math.max(1,Math.ceil(it.soll/2)),max:it.soll*2});n++}}toast(n+" Materialien aufgenommen")};
+}
+
+/* ---------- Verwaltung: Einsatzplan ---------- */
+function weekStart(off){const d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()-(wd(d)-1)+off*7);return d}
+function vPlan(m){
+  const ws=weekStart(UI.week); const days=[1,2,3,4,5,6,7].map(i=>{const d=new Date(ws);d.setDate(ws.getDate()+i-1);return d});
+  const tasks=list("tasks"); const areasWithTasks=[...new Set(tasks.map(t=>t.areaId))].map(id=>S.areas[id]).filter(Boolean).sort((a,b)=>areaPath(a).localeCompare(areaPath(b))||byName(a,b));
+  const ini=id=>esc((S.employees[id]?.name||"?").split(" ").map(w=>w[0]).join("").slice(0,2));
+  m.innerHTML=`<div class="row between"><h2>Einsatzplan</h2><button class="btn primary" id="newT">Aufgabe anlegen</button></div>
+  <div class="row"><button class="btn sm" id="pw">← Woche</button><b>KW ${kw(ws)} · ${dDE(dayKey(days[0]))} – ${dDE(dayKey(days[6]))}</b><button class="btn sm" id="nw">Woche →</button>${UI.week?'<button class="btn sm" id="tw">Heute</button>':""}</div>
+  <div class="tbl"><table class="week"><tr><th>Bereich</th>${days.map(d=>`<th>${WD[wd(d)]} ${d.getDate()}.${d.getMonth()+1}.</th>`).join("")}</tr>
+  ${areasWithTasks.map(a=>`<tr><td><b>${esc(a.name)}</b><div class="small muted">${esc(S.buildings[a.buildingId]?.name||"")}</div></td>${days.map(d=>{const k=dayKey(d);const ts=tasks.filter(t=>t.areaId===a.id&&(t.weekdays||[]).includes(wd(d)));
+    return `<td class="${k===today()?"today":""}">${ts.map(t=>{const logs=list("timelogs").filter(l=>l.taskId===t.id&&l.date===k);const done=logs.some(l=>l.end);return `<button class="pt ${done?"done":""}" data-t="${esc(t.id)}">${done?"✓ ":""}${esc(t.title)}<span>${(t.employeeIds||[]).map(ini).join(", ")||"alle"}</span></button>`}).join("")}</td>`}).join("")}</tr>`).join("")||`<tr><td colspan="8" class="muted">Noch keine Aufgaben geplant.</td></tr>`}</table></div>
+  <p class="small muted">✓ = vom Mitarbeiter als erledigt bestätigt. Aufgabe anklicken zum Bearbeiten.</p>`;
+  $("#pw").onclick=()=>{UI.week--;render()}; $("#nw").onclick=()=>{UI.week++;render()}; const tw=$("#tw"); if(tw)tw.onclick=()=>{UI.week=0;render()};
+  $("#newT").onclick=()=>editTask(null); m.querySelectorAll("[data-t]").forEach(b=>b.onclick=()=>editTask(S.tasks[b.dataset.t]));
+}
+function kw(d){const t=new Date(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate()));const n=t.getUTCDay()||7;t.setUTCDate(t.getUTCDate()+4-n);const y=new Date(Date.UTC(t.getUTCFullYear(),0,1));return Math.ceil(((t-y)/864e5+1)/7)}
+function areaOptions(sel){return list("buildings").sort(byName).map(b=>`<optgroup label="${esc((S.customers[b.customerId]?.name||"")+" · "+b.name)}">${list("areas").filter(a=>a.buildingId===b.id).sort(byName).map(a=>`<option value="${esc(a.id)}" ${a.id===sel?"selected":""}>${esc(a.name)}</option>`).join("")}</optgroup>`).join("")}
+function editTask(t){
+  const x=t||{id:uid("t"),areaId:"",title:"Unterhaltsreinigung",weekdays:[],employeeIds:[],minutes:60};
+  openDlg(`<h2>${t?"Aufgabe bearbeiten":"Neue Aufgabe"}</h2>
+   <label class="f"><span>Bereich</span><select id="t_a">${areaOptions(x.areaId)}</select></label>
+   <label class="f"><span>Aufgabe</span><input type="text" id="t_t" value="${esc(x.title)}"></label>
+   <div class="f"><span class="label">Wochentage</span><div class="checks">${[1,2,3,4,5,6,7].map(i=>`<label><input type="checkbox" name="wd" value="${i}" ${x.weekdays.includes(i)?"checked":""}>${WD[i]}</label>`).join("")}</div></div>
+   <div class="f"><span class="label">Mitarbeiter (keiner gewählt = alle)</span><div class="checks">${list("employees").sort(byName).map(e=>`<label><input type="checkbox" name="em" value="${esc(e.id)}" ${x.employeeIds.includes(e.id)?"checked":""}>${esc(e.name)}</label>`).join("")}</div></div>
+   <label class="f"><span>Geplante Dauer (Minuten)</span><input type="number" id="t_m" value="${x.minutes||""}" min="0"></label>`,
+   async()=>{const o={...x,areaId:$("#t_a").value,title:$("#t_t").value.trim()||"Aufgabe",weekdays:[...document.querySelectorAll("input[name=wd]:checked")].map(i=>+i.value),employeeIds:[...document.querySelectorAll("input[name=em]:checked")].map(i=>i.value),minutes:num($("#t_m").value)};
+     if(!o.areaId){toast("Bitte einen Bereich wählen");return false} await save("tasks",o)}, null, t?()=>del("tasks",t.id):null);
+}
+
+/* ---------- Verwaltung: Arbeitszeiten ---------- */
+function vTimes(m){
+  const months=[...new Set(list("timelogs").map(l=>l.date.slice(0,7)).concat([today().slice(0,7)]))].sort().reverse();
+  if(!UI.month)UI.month=months[0];
+  const logs=list("timelogs").filter(l=>l.date.startsWith(UI.month)&&(!UI.empFilter||l.employeeId===UI.empFilter)).sort((a,b)=>(a.start||"").localeCompare(b.start||""));
+  const tot={}; logs.forEach(l=>tot[l.employeeId]=(tot[l.employeeId]||0)+mins(l.start,l.end));
+  m.innerHTML=`<div class="row between"><h2>Arbeitszeiten</h2><div class="row"><button class="btn" id="addTL">Zeit nachtragen</button><button class="btn" id="csv">CSV exportieren</button></div></div>
+  <div class="row"><select id="mSel" style="width:auto">${months.map(x=>`<option ${x===UI.month?"selected":""} value="${x}">${x.slice(5)}/${x.slice(0,4)}</option>`).join("")}</select>
+   <select id="eSel" style="width:auto"><option value="">Alle Mitarbeiter</option>${list("employees").sort(byName).map(e=>`<option value="${esc(e.id)}" ${e.id===UI.empFilter?"selected":""}>${esc(e.name)}</option>`).join("")}</select></div>
+  <div class="kpis">${Object.entries(tot).map(([id,mn])=>`<div class="kpi"><b>${hhmm(mn)}</b><span>${esc(S.employees[id]?.name||"?")}</span></div>`).join("")||'<div class="kpi"><b>0:00 h</b><span>in diesem Monat</span></div>'}</div>
+  <div class="tbl"><table><tr><th>Datum</th><th>Mitarbeiter</th><th>Bereich / Aufgabe</th><th>Beginn</th><th>Ende</th><th class="num">Dauer</th><th></th></tr>
+  ${logs.map(l=>{const a=S.areas[l.areaId];return `<tr><td>${WD[wd(new Date(l.date+"T12:00"))]} ${dDE(l.date)}</td><td>${esc(S.employees[l.employeeId]?.name)}</td><td>${esc(S.buildings[a?.buildingId]?.name)} · ${esc(a?.name)}<div class="small muted">${esc(S.tasks[l.taskId]?.title||l.note||"")}</div></td><td>${hm(l.start)}</td><td>${l.end?hm(l.end):'<span class="chip info">läuft</span>'}</td><td class="num">${l.end?hhmm(mins(l.start,l.end)):"–"}</td><td><button class="btn sm" data-tl="${esc(l.id)}">Ändern</button></td></tr>`}).join("")||'<tr><td colspan="7" class="muted">Keine Einträge in diesem Monat.</td></tr>'}</table></div>
+  <p class="small muted">Für die Mindestlohn-Dokumentation in der Gebäudereinigung müssen Beginn, Ende und Dauer der täglichen Arbeitszeit spätestens 7 Tage danach aufgezeichnet und 2 Jahre aufbewahrt werden. Bitte die Details mit dem Steuerberater abstimmen.</p>`;
+  $("#mSel").onchange=e=>{UI.month=e.target.value;render()}; $("#eSel").onchange=e=>{UI.empFilter=e.target.value;render()};
+  m.querySelectorAll("[data-tl]").forEach(b=>b.onclick=()=>editLog(S.timelogs[b.dataset.tl]));
+  $("#addTL").onclick=()=>editLog(null);
+  $("#csv").onclick=async()=>{const rows=[["Datum","Mitarbeiter","Kunde","Gebäude","Bereich","Aufgabe","Beginn","Ende","Dauer (Min)"]].concat(logs.map(l=>{const a=S.areas[l.areaId];const b=S.buildings[a?.buildingId];return [dDE(l.date),S.employees[l.employeeId]?.name,S.customers[b?.customerId]?.name,b?.name,a?.name,S.tasks[l.taskId]?.title||l.note||"",hm(l.start),l.end?hm(l.end):"",mins(l.start,l.end)]}));
+    const csv="﻿"+rows.map(r=>r.map(v=>'"'+String(v??"").replace(/"/g,'""')+'"').join(";")).join("\r\n");
+    const fn=`Arbeitszeiten_${UI.month}.csv`; let dl=null; try{dl=await window.claude?.use?.("downloads")}catch{}
+    if(dl){try{await dl.save({filename:fn,data:new Blob([csv],{type:"text/csv"})});return}catch(e){if(e&&e.code==="cancelled")return}}
+    openDlg(`<h2>CSV-Export</h2><p class="small muted">Download ist hier nicht möglich. Text kopieren und als ${esc(fn)} speichern.</p><textarea id="csvT" rows="10">${esc(csv)}</textarea>`,null)};
+}
+const toLocalInput=iso=>{if(!iso)return"";const d=new Date(iso);return dayKey(d)+"T"+pad(d.getHours())+":"+pad(d.getMinutes())};
+function editLog(l){
+  const x=l||{id:uid("l"),date:today(),taskId:"",areaId:"",employeeId:"",start:null,end:null,note:"nachgetragen"};
+  openDlg(`<h2>${l?"Zeiteintrag ändern":"Zeit nachtragen"}</h2>
+   <label class="f"><span>Mitarbeiter</span><select id="l_e">${list("employees").sort(byName).map(e=>`<option value="${esc(e.id)}" ${e.id===x.employeeId?"selected":""}>${esc(e.name)}</option>`).join("")}</select></label>
+   <label class="f"><span>Bereich</span><select id="l_a">${areaOptions(x.areaId)}</select></label>
+   <div class="grid"><label class="f"><span>Beginn</span><input type="datetime-local" id="l_s" value="${toLocalInput(x.start)}"></label><label class="f"><span>Ende</span><input type="datetime-local" id="l_n" value="${toLocalInput(x.end)}"></label></div>
+   <label class="f"><span>Bemerkung</span><input type="text" id="l_t" value="${esc(x.note||"")}"></label>`,
+   async()=>{const s=$("#l_s").value,n=$("#l_n").value;if(!s){toast("Bitte Beginn eintragen");return false}
+     const o={...x,employeeId:$("#l_e").value,areaId:$("#l_a").value,start:new Date(s).toISOString(),end:n?new Date(n).toISOString():null,note:$("#l_t").value,date:s.slice(0,10),editedAt:new Date().toISOString()};await save("timelogs",o)},null,l?()=>del("timelogs",l.id):null);
+}
+
+/* ---------- Verwaltung: Auswertung ---------- */
+function vEval(m){
+  const months=[...new Set(list("reports").map(r=>r.date.slice(0,7)).concat(list("timelogs").map(l=>l.date.slice(0,7))).concat([today().slice(0,7)]))].sort().reverse();
+  const per=UI.evalMonth||"all";
+  const inP=d=>per==="all"||d.startsWith(per);
+  const out=list("customers").sort(byName).map(c=>{
+    const reps=list("reports").filter(r=>r.customerId===c.id&&inP(r.date)); const agg={};
+    reps.forEach(r=>r.lines.forEach(l=>{if(l.refill>0){agg[l.materialId]=(agg[l.materialId]||0)+l.refill}}));
+    const rows=Object.entries(agg).map(([mid,q])=>({mt:S.materials[mid],q,cost:q*(S.materials[mid]?.price||0)})).sort((a,b)=>b.cost-a.cost);
+    const cost=rows.reduce((s,r)=>s+r.cost,0);
+    const bIds=list("buildings").filter(b=>b.customerId===c.id).map(b=>b.id);
+    const minutes=list("timelogs").filter(l=>inP(l.date)&&bIds.includes(S.areas[l.areaId]?.buildingId)).reduce((s,l)=>s+mins(l.start,l.end),0);
+    return `<div class="card"><div class="row between"><h3>${esc(c.name)}</h3><div class="row"><span class="chip info">Material ${eur(cost)}</span><span class="chip info">Arbeitszeit ${hhmm(minutes)}</span></div></div>
+     ${rows.length?`<div class="tbl"><table><tr><th>Material</th><th class="num">Verbrauch</th><th class="num">Kosten</th></tr>${rows.map(r=>`<tr><td>${esc(r.mt?.name||"?")}</td><td class="num">${fmtN(r.q)} ${esc(r.mt?.unit)}</td><td class="num">${eur(r.cost)}</td></tr>`).join("")}</table></div>`:'<div class="empty">Noch kein gemeldeter Verbrauch im Zeitraum.</div>'}</div>`}).join("");
+  m.innerHTML=`<div class="row between"><h2>Auswertung je Kunde</h2><select id="evSel" style="width:auto"><option value="all">Gesamter Zeitraum</option>${months.map(x=>`<option value="${x}" ${x===per?"selected":""}>${x.slice(5)}/${x.slice(0,4)}</option>`).join("")}</select></div>
+  <p class="small muted">Verbrauch = aus dem Lager aufgefüllte Mengen laut Meldungen, bewertet mit dem letzten Rechnungspreis. Hilft bei Kalkulation und Preisgesprächen.</p>${out||'<div class="empty">Noch keine Kunden angelegt.</div>'}`;
+  $("#evSel").onchange=e=>{UI.evalMonth=e.target.value;render()};
+}
+
+/* ---------- Verwaltung: Stammdaten ---------- */
+const STAMM=[["objekte","Kunden & Objekte"],["materialien","Materialien"],["lieferanten","Lieferanten"],["mitarbeiter","Mitarbeiter"],["qr","QR-Codes"],["einstellungen","Einstellungen"]];
+function vStamm(m){
+  const sub=`<div class="checks">${STAMM.map(([k,l])=>`<button class="btn sm ${UI.stamm===k?"primary":""}" data-st="${k}">${l}</button>`).join("")}</div>`;
+  let body="";
+  if(UI.stamm==="objekte"){
+    body=`<div class="row between"><h2>Kunden & Objekte</h2><button class="btn primary" id="nc">Kunde anlegen</button></div>`+
+    (list("customers").sort(byName).map(c=>`<div class="card"><div class="row between"><div><h3>${esc(c.name)}</h3><div class="small muted">${esc(c.contact||"")}</div></div><div class="row"><button class="btn sm" data-ec="${esc(c.id)}">Bearbeiten</button><button class="btn sm" data-nb="${esc(c.id)}">Gebäude anlegen</button></div></div>
+      ${list("buildings").filter(b=>b.customerId===c.id).sort(byName).map(b=>`<div class="tree-b"><div class="row between"><div><b>${esc(b.name)}</b> <span class="small muted">${esc(b.address||"")}</span></div><div class="row"><button class="btn sm" data-eb="${esc(b.id)}">Bearbeiten</button><button class="btn sm" data-na="${esc(b.id)}">Bereich anlegen</button></div></div>
+        ${list("areas").filter(a=>a.buildingId===b.id).sort(byName).map(a=>`<div class="tree-a"><div><b>${esc(a.name)}</b> <span class="small muted">${(a.items||[]).length} Materialien</span></div><button class="btn sm" data-ea="${esc(a.id)}">Bearbeiten</button></div>`).join("")||'<div class="small muted">Noch keine Bereiche.</div>'}</div>`).join("")||'<div class="small muted">Noch keine Gebäude.</div>'}</div>`).join("")||'<div class="empty">Noch keine Kunden angelegt.</div>');
+  } else if(UI.stamm==="materialien"){
+    const ms=list("materials").sort(byName);
+    body=`<div class="row between"><h2>Materialien (${ms.length})</h2><button class="btn primary" id="nm">Material anlegen</button></div>
+    <div class="tbl"><table><tr><th>Art.-Nr.</th><th>Bezeichnung</th><th>Einheit</th><th>Lieferant</th><th class="num">Preis</th><th></th></tr>${ms.map(x=>`<tr><td>${esc(x.articleNo)}</td><td>${esc(x.name)}</td><td>${esc(x.unit)}</td><td class="small">${esc(S.suppliers[x.supplierId]?.name||"–")}</td><td class="num">${x.price!=null?eur(x.price):"–"}</td><td><button class="btn sm" data-em="${esc(x.id)}">Bearbeiten</button></td></tr>`).join("")}</table></div>`;
+  } else if(UI.stamm==="lieferanten"){
+    body=`<div class="row between"><h2>Lieferanten</h2><button class="btn primary" id="ns">Lieferant anlegen</button></div>`+
+    list("suppliers").sort(byName).map(s=>`<div class="card"><div class="row between"><div><h3>${esc(s.name)}</h3><div class="small muted">${esc(s.email||"keine E-Mail hinterlegt")}${s.phone?" · "+esc(s.phone):""}</div></div><div class="row"><span class="chip info">${list("materials").filter(x=>x.supplierId===s.id).length} Artikel</span><button class="btn sm" data-es="${esc(s.id)}">Bearbeiten</button></div></div></div>`).join("");
+  } else if(UI.stamm==="mitarbeiter"){
+    body=`<div class="row between"><h2>Mitarbeiter</h2><button class="btn primary" id="ne">Mitarbeiter anlegen</button></div>`+
+    (list("employees").sort(byName).map(e=>`<div class="tree-a"><div><b>${esc(e.name)}</b> <span class="small muted">${esc(e.phone||"")}</span></div><button class="btn sm" data-ee="${esc(e.id)}">Bearbeiten</button></div>`).join("")||'<div class="empty">Noch keine Mitarbeiter.</div>');
+  } else if(UI.stamm==="qr"){
+    const url=settings().appUrl;
+    body=`<h2>QR-Codes für die Bereiche</h2><p class="small muted">Ausdrucken und im jeweiligen Bereich aufhängen. Der Code öffnet die Meldung für genau diesen Bereich.${url?"":" Bitte zuerst unter Einstellungen die Adresse der App eintragen."}</p>
+    <div class="qrs" id="qrs">${list("areas").sort((a,b)=>areaPath(a).localeCompare(areaPath(b))||byName(a,b)).map(a=>`<div class="qr"><div data-qr="${esc(a.id)}"></div><b>${esc(a.name)}</b><span class="small">${esc(areaPath(a))}</span></div>`).join("")}</div>`;
+  } else {
+    const st=settings();
+    body=`<h2>Einstellungen</h2><div class="card"><label class="f"><span>Firmenname</span><input type="text" id="se_c" value="${esc(st.company)}"></label>
+    <label class="f"><span>Grußformel in Bestellmails</span><input type="text" id="se_s" value="${esc(st.signature)}"></label>
+    <label class="f"><span>Adresse der App (für QR-Codes)</span><input type="text" id="se_u" value="${esc(st.appUrl)}" placeholder="https://…"></label>
+    <div class="row"><button class="btn primary" id="se_save">Speichern</button></div></div>
+    ${mode==="local"?'<div class="card"><h3>Demo-Daten</h3><p class="small muted">Setzt alle Daten in diesem Browser auf die Startdaten zurück.</p><div class="row"><button class="btn danger" id="reset">Zurücksetzen</button></div></div>':""}`;
+  }
+  m.innerHTML=sub+body;
+  m.querySelectorAll("[data-st]").forEach(b=>b.onclick=()=>{UI.stamm=b.dataset.st;render()});
+  const on=(sel,fn)=>m.querySelectorAll(sel).forEach(b=>b.onclick=()=>fn(b));
+  const c1=$("#nc"); if(c1)c1.onclick=()=>editSimple("customers",null);
+  on("[data-ec]",b=>editSimple("customers",S.customers[b.dataset.ec]));
+  on("[data-nb]",b=>editSimple("buildings",null,{customerId:b.dataset.nb}));
+  on("[data-eb]",b=>editSimple("buildings",S.buildings[b.dataset.eb]));
+  on("[data-na]",b=>editArea(null,b.dataset.na));
+  on("[data-ea]",b=>editArea(S.areas[b.dataset.ea]));
+  const nm=$("#nm"); if(nm)nm.onclick=()=>editSimple("materials",null);
+  on("[data-em]",b=>editSimple("materials",S.materials[b.dataset.em]));
+  const ns=$("#ns"); if(ns)ns.onclick=()=>editSimple("suppliers",null);
+  on("[data-es]",b=>editSimple("suppliers",S.suppliers[b.dataset.es]));
+  const ne=$("#ne"); if(ne)ne.onclick=()=>editSimple("employees",null);
+  on("[data-ee]",b=>editSimple("employees",S.employees[b.dataset.ee]));
+  if(UI.stamm==="qr"){const url=settings().appUrl.replace(/#.*$/,"");m.querySelectorAll("[data-qr]").forEach(el=>{if(window.QRCode&&url){new QRCode(el,{text:url+"#bereich-"+el.dataset.qr,width:150,height:150,correctLevel:QRCode.CorrectLevel.M})}else el.textContent=url?"QR-Bibliothek nicht geladen":"Adresse fehlt"})}
+  const ss=$("#se_save"); if(ss)ss.onclick=()=>{save("settings",{id:"app",company:$("#se_c").value,signature:$("#se_s").value,appUrl:$("#se_u").value.trim()});toast("Gespeichert")};
+  const rs=$("#reset"); if(rs)rs.onclick=()=>confirmBtn(rs,()=>{try{localStorage.removeItem("mr-proto-v1")}catch{}loadLocal();render();toast("Zurückgesetzt")},"Wirklich alles zurücksetzen?");
+}
+const FIELDS={
+  customers:[["name","Name","text"],["contact","Ansprechpartner / Kontakt","text"],["note","Notiz","text"]],
+  buildings:[["name","Name","text"],["customerId","Kunde","customer"],["address","Lieferadresse","text"],["storageNote","Wo ist das Vorratslager?","text"]],
+  materials:[["name","Bezeichnung","text"],["articleNo","Artikelnummer","text"],["unit","Einheit (z.B. Pack, Kart, Kan)","text"],["supplierId","Lieferant","supplier"],["price","Preis netto (EUR)","number"]],
+  suppliers:[["name","Name","text"],["email","E-Mail für Bestellungen","email"],["phone","Telefon","text"],["note","Notiz","text"]],
+  employees:[["name","Name","text"],["phone","Telefon","text"]]
+};
+const TITLES={customers:"Kunde",buildings:"Gebäude",materials:"Material",suppliers:"Lieferant",employees:"Mitarbeiter"};
+function editSimple(col,obj,defs){
+  const x=obj||Object.assign({id:uid(col[0])},defs||{});
+  const f=FIELDS[col].map(([k,l,t])=>{
+    if(t==="customer")return `<label class="f"><span>${l}</span><select id="f_${k}">${list("customers").sort(byName).map(c=>`<option value="${esc(c.id)}" ${c.id===x[k]?"selected":""}>${esc(c.name)}</option>`).join("")}</select></label>`;
+    if(t==="supplier")return `<label class="f"><span>${l}</span><select id="f_${k}">${list("suppliers").sort(byName).map(c=>`<option value="${esc(c.id)}" ${c.id===x[k]?"selected":""}>${esc(c.name)}</option>`).join("")}</select></label>`;
+    return `<label class="f"><span>${l}</span><input type="${t==="number"?"number":t}" ${t==="number"?'step="0.01"':""} id="f_${k}" value="${esc(x[k]??"")}"></label>`}).join("");
+  const blocked=col==="customers"?list("buildings").some(b=>b.customerId===x.id):col==="buildings"?list("areas").some(a=>a.buildingId===x.id):col==="suppliers"?list("materials").some(m=>m.supplierId===x.id):false;
+  openDlg(`<h2>${TITLES[col]} ${obj?"bearbeiten":"anlegen"}</h2>${f}${obj&&blocked?'<p class="small muted">Löschen ist erst möglich, wenn nichts mehr zugeordnet ist.</p>':""}`,
+    async()=>{const o={...x};for(const [k,,t] of FIELDS[col]){const v=$("#f_"+k).value;o[k]=t==="number"?(v===""?null:num(v)):v.trim()}if(!o.name){toast("Bitte einen Namen eintragen");return false}await save(col,o)},
+    null, obj&&!blocked?()=>del(col,x.id):null);
+}
+function editArea(a,buildingId){
+  const x=a?JSON.parse(JSON.stringify(a)):{id:uid("a"),buildingId,name:"",items:[]};
+  const mats=list("materials").sort(byName);
+  const rowsHtml=()=>x.items.map((it,i)=>`<div class="row" style="flex-wrap:nowrap"><select data-im="${i}" style="flex:1;min-width:0">${mats.map(m=>`<option value="${esc(m.id)}" ${m.id===it.materialId?"selected":""}>${esc(m.name)}</option>`).join("")}</select><input class="n" type="number" min="0" data-is="${i}" value="${it.soll}" aria-label="Sollbestand"><button type="button" class="btn sm" data-ix="${i}" aria-label="entfernen">✕</button></div>`).join("");
+  openDlg(`<h2>Bereich ${a?"bearbeiten":"anlegen"}</h2>
+    <label class="f"><span>Name</span><input type="text" id="ar_n" value="${esc(x.name)}" placeholder="z.B. Sanitär EG"></label>
+    <label class="f"><span>Gebäude</span><select id="ar_b">${list("buildings").sort(byName).map(b=>`<option value="${esc(b.id)}" ${b.id===x.buildingId?"selected":""}>${esc((S.customers[b.customerId]?.name||"")+" · "+b.name)}</option>`).join("")}</select></label>
+    <div class="label">Materialien und Sollbestand im Bereich</div><div id="arItems" style="display:flex;flex-direction:column;gap:6px"></div>
+    <div class="row"><button type="button" class="btn sm" id="arAdd">Material hinzufügen</button></div>`,
+    async()=>{x.name=$("#ar_n").value.trim();x.buildingId=$("#ar_b").value;if(!x.name){toast("Bitte einen Namen eintragen");return false}await save("areas",x)},
+    null, a?()=>{list("tasks").filter(t=>t.areaId===a.id).forEach(t=>del("tasks",t.id));del("areas",a.id)}:null);
+  const box=$("#arItems");
+  const draw=()=>{box.innerHTML=rowsHtml()||'<div class="small muted">Noch keine Materialien.</div>';
+    box.querySelectorAll("[data-im]").forEach(s=>s.onchange=()=>x.items[+s.dataset.im].materialId=s.value);
+    box.querySelectorAll("[data-is]").forEach(s=>s.onchange=()=>x.items[+s.dataset.is].soll=Math.max(0,num(s.value)));
+    box.querySelectorAll("[data-ix]").forEach(s=>s.onclick=()=>{x.items.splice(+s.dataset.ix,1);draw()})};
+  draw(); $("#arAdd").onclick=()=>{x.items.push({materialId:mats[0]?.id,soll:1});draw()};
+}
+
+/* ---------- Dialog ---------- */
+function openDlg(html,onSave,saveLabel,onDelete){
+  const d=$("#dlg"),f=$("#dlgForm");
+  f.innerHTML=html+`<div class="acts">${onDelete?'<button type="button" class="btn danger" id="dDel" style="margin-right:auto">Löschen</button>':""}<button type="button" class="btn" id="dCancel">${onSave?"Abbrechen":"Schließen"}</button>${onSave?`<button type="submit" class="btn primary" id="dOk">${esc(saveLabel||"Speichern")}</button>`:""}</div>`;
+  $("#dCancel").onclick=()=>d.close();
+  if(onDelete)$("#dDel").onclick=e=>confirmBtn(e.target,()=>{onDelete();d.close()},"Wirklich löschen?");
+  f.onsubmit=async e=>{e.preventDefault();if(!onSave){d.close();return}const r=await onSave();if(r!==false)d.close()};
+  if(d.open)d.close(); d.showModal();
+}
+
+boot();
+</script>
