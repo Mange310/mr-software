@@ -1,4 +1,4 @@
-<title>MR Materialmelder</title>
+<title>MR ERP System</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lexend:wght@400;500;600&family=Inter:wght@400;500;600&display=swap">
 <style>
@@ -87,7 +87,7 @@ dialog::backdrop{background:rgba(5,15,20,.5)}
 .tree-a{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 10px;border-radius:8px;background:var(--bg);flex-wrap:wrap}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(20px + env(safe-area-inset-bottom,0px));background:var(--fg);color:var(--bg);padding:10px 16px;border-radius:10px;z-index:50;max-width:calc(100vw - 32px)}
 .note{background:var(--leaf-soft);border-radius:var(--r);padding:10px 14px;font-size:.88rem}
-.week td{min-width:84px;font-size:.8rem;vertical-align:top} .week td:first-child{min-width:120px} .week td.today{background:var(--leaf-soft)}
+.week td{min-width:84px;font-size:.8rem;vertical-align:top} .week td:first-child{min-width:170px} .week td.today{background:var(--leaf-soft)}
 .pt{display:block;width:100%;text-align:left;border:1px solid var(--line);background:var(--surface);border-radius:6px;padding:4px 6px;margin-bottom:4px;cursor:pointer;font-size:.78rem;line-height:1.25}
 .pt span{display:block;color:var(--muted);font-size:.72rem}
 .pt.done{border-color:var(--leaf);background:var(--leaf-soft)}
@@ -102,7 +102,7 @@ pre.mail{white-space:pre-wrap;background:var(--bg);border-radius:8px;padding:12p
 <header class="top">
   <div class="top-in">
     <img class="logo" alt="Mangold Reinigungsarbeiten" src="data:image/png;base64,__ICON__">
-    <div class="brandname"><b>Materialmelder</b><small id="sub">Mangold Reinigungsarbeiten</small></div>
+    <div class="brandname"><b>ERP System</b><small id="sub">Mangold Reinigungsarbeiten</small></div>
     <div class="sp"></div>
     <button class="pillbtn" id="roleBtn" hidden></button>
   </div>
@@ -442,11 +442,11 @@ function vPlan(m){
   const ini=id=>esc((S.employees[id]?.name||"?").split(" ").map(w=>w[0]).join("").slice(0,2));
   m.innerHTML=`<div class="row between"><h2>Einsatzplan</h2><button class="btn primary" id="newT">Aufgabe anlegen</button></div>
   <div class="row"><button class="btn sm" id="pw">← Woche</button><b>KW ${kw(ws)} · ${dDE(dayKey(days[0]))} – ${dDE(dayKey(days[6]))}</b><button class="btn sm" id="nw">Woche →</button>${UI.week?'<button class="btn sm" id="tw">Heute</button>':""}</div>
-  <div class="tbl"><table class="week"><tr><th>Bereich</th>${days.map(d=>`<th>${WD[wd(d)]} ${d.getDate()}.${d.getMonth()+1}.</th>`).join("")}</tr>
-  ${areasWithTasks.map(a=>`<tr><td><b>${esc(a.name)}</b><div class="small muted">${esc(S.buildings[a.buildingId]?.name||"")}</div></td>${days.map(d=>{const k=dayKey(d);const ts=tasks.filter(t=>t.areaId===a.id&&occursOn(t,d));
+  <div class="tbl"><table class="week"><tr><th>Kunde · Objekt · Bereich</th>${days.map(d=>`<th>${WD[wd(d)]} ${d.getDate()}.${d.getMonth()+1}.</th>`).join("")}</tr>
+  ${areasWithTasks.map(a=>`<tr><td><div class="small muted">${esc(areaPath(a))}</div><b>${esc(a.name)}</b></td>${days.map(d=>{const k=dayKey(d);const ts=tasks.filter(t=>t.areaId===a.id&&occursOn(t,d));
     return `<td class="${k===today()?"today":""}">${ts.map(t=>{const logs=list("timelogs").filter(l=>l.taskId===t.id&&l.date===k);const done=logs.some(l=>l.end);return `<button class="pt ${done?"done":""}" data-t="${esc(t.id)}">${done?"✓ ":""}${esc(t.title)}<span>${(t.employeeIds||[]).map(ini).join(", ")||"alle"}</span></button>`}).join("")}</td>`}).join("")}</tr>`).join("")||`<tr><td colspan="8" class="muted">In dieser Woche ist nichts geplant.</td></tr>`}</table></div>
   <p class="small muted">✓ = vom Mitarbeiter als erledigt bestätigt. Aufgabe anklicken zum Bearbeiten.</p>
-  <div class="card"><h3>Alle Aufgaben</h3>${tasks.length?`<div class="tbl"><table><tr><th>Bereich</th><th>Aufgabe</th><th>Rhythmus</th><th>Mitarbeiter</th><th></th></tr>${tasks.slice().sort((x,y)=>(x.freq==="once")-(y.freq==="once")||areaPath(S.areas[x.areaId]).localeCompare(areaPath(S.areas[y.areaId]))||byName(S.areas[x.areaId]||{},S.areas[y.areaId]||{})).filter(t=>t.freq!=="once"||t.date>=today()).map(t=>{const a=S.areas[t.areaId];return `<tr><td>${esc(a?.name)}<div class="small muted">${esc(S.buildings[a?.buildingId]?.name||"")}</div></td><td>${esc(t.title)}</td><td><span class="chip info">${esc(FREQ[t.freq||"weekly"])}</span><div class="small muted">${esc(rhythmText(t))}</div></td><td class="small">${(t.employeeIds||[]).map(id=>esc(S.employees[id]?.name||"?")).join(", ")||"alle"}</td><td><button class="btn sm" data-t="${esc(t.id)}">Bearbeiten</button></td></tr>`}).join("")}</table></div>`:'<div class="empty">Noch keine Aufgaben. Mit „Aufgabe anlegen“ legst du die erste an.</div>'}<p class="small muted">Vergangene einmalige Aufgaben werden ausgeblendet, ihre Zeiten bleiben unter Arbeitszeiten erhalten.</p></div>`;
+  <div class="card"><h3>Alle Aufgaben</h3>${tasks.length?`<div class="tbl"><table><tr><th>Kunde · Objekt · Bereich</th><th>Aufgabe</th><th>Rhythmus</th><th>Mitarbeiter</th><th></th></tr>${tasks.slice().sort((x,y)=>(x.freq==="once")-(y.freq==="once")||areaPath(S.areas[x.areaId]).localeCompare(areaPath(S.areas[y.areaId]))||byName(S.areas[x.areaId]||{},S.areas[y.areaId]||{})).filter(t=>t.freq!=="once"||t.date>=today()).map(t=>{const a=S.areas[t.areaId];return `<tr><td><div class="small muted">${esc(areaPath(a))}</div>${esc(a?.name)}</td><td>${esc(t.title)}</td><td><span class="chip info">${esc(FREQ[t.freq||"weekly"])}</span><div class="small muted">${esc(rhythmText(t))}</div></td><td class="small">${(t.employeeIds||[]).map(id=>esc(S.employees[id]?.name||"?")).join(", ")||"alle"}</td><td><button class="btn sm" data-t="${esc(t.id)}">Bearbeiten</button></td></tr>`}).join("")}</table></div>`:'<div class="empty">Noch keine Aufgaben. Mit „Aufgabe anlegen“ legst du die erste an.</div>'}<p class="small muted">Vergangene einmalige Aufgaben werden ausgeblendet, ihre Zeiten bleiben unter Arbeitszeiten erhalten.</p></div>`;
   $("#pw").onclick=()=>{UI.week--;render()}; $("#nw").onclick=()=>{UI.week++;render()}; const tw=$("#tw"); if(tw)tw.onclick=()=>{UI.week=0;render()};
   $("#newT").onclick=()=>editTask(null); m.querySelectorAll("[data-t]").forEach(b=>b.onclick=()=>editTask(S.tasks[b.dataset.t]));
 }

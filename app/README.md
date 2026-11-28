@@ -1,4 +1,4 @@
-# Materialmelder (Prototyp)
+# ERP System (Prototyp)
 
 Eine einzige HTML-Datei (`index.html`), die auf dem Handy wie eine App funktioniert.
 
