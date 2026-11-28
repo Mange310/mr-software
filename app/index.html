@@ -193,44 +193,51 @@ document.addEventListener("focusout",()=>{if(deferred){deferred=false;setTimeout
 /* ---------- Geschäftslogik ---------- */
 const stockId=(b,m)=>b+"-"+m;
 function stockState(s){if(!s)return"none";if(s.qty<=0)return"bad";if(s.qty<s.min)return"warn";return"ok"}
+/* Bestellzeile normalisieren: Mengen je Gebäude in parts, Gesamtmenge in qty */
+function normLines(o){const c=JSON.parse(JSON.stringify(o));c.lines=(c.lines||[]).map(l=>{if(!l.parts)l.parts=c.buildingId?{[c.buildingId]:l.qty}:{};return l});return c}
+const partsSum=l=>Object.values(l.parts||{}).reduce((s,v)=>s+num(v),0);
+/* Prüft einen Lagerartikel und pflegt den Bestellvorschlag des Lieferanten */
 async function ensureOrderLine(buildingId,materialId){
   const s=S.stock[stockId(buildingId,materialId)]; const m=S.materials[materialId];
   if(!s||!m)return null;
-  if(!(s.qty<s.min))return null;
-  const target=s.max>s.min?s.max:Math.max(s.min*2,1);
-  const qty=Math.max(1,Math.ceil(target-s.qty));
   const supplierId=m.supplierId||"none";
-  let o=list("orders").find(o=>o.status==="entwurf"&&o.buildingId===buildingId&&o.supplierId===supplierId);
-  if(!o)o={id:uid("o"),status:"entwurf",buildingId,supplierId,lines:[],createdAt:new Date().toISOString()};
-  else o=JSON.parse(JSON.stringify(o));
-  const ex=o.lines.find(l=>l.materialId===materialId);
-  if(ex){if(ex.auto!==false)ex.qty=qty}else o.lines.push({materialId,qty,auto:true});
+  let o=list("orders").find(o=>o.status==="entwurf"&&o.supplierId===supplierId);
+  const need=s.qty<s.min?Math.max(1,Math.ceil((s.max>s.min?s.max:Math.max(s.min*2,1))-s.qty)):0;
+  if(!o&&!need)return null;
+  o=o?normLines(o):{id:uid("o"),status:"entwurf",supplierId,lines:[],createdAt:new Date().toISOString()};
+  let l=o.lines.find(x=>x.materialId===materialId);
+  if(!l){if(!need)return null;l={materialId,qty:0,parts:{},auto:true};o.lines.push(l)}
+  const before=JSON.stringify(l);
+  if(need)l.parts[buildingId]=need;else delete l.parts[buildingId];
+  if(l.auto!==false)l.qty=partsSum(l);
+  o.lines=o.lines.filter(x=>x.qty>0||partsSum(x)>0);
+  if(JSON.stringify(l)===before)return o;
   o.updatedAt=new Date().toISOString();
+  if(!o.lines.length){await del("orders",o.id);return null}
   await save("orders",o); return o;
 }
-async function submitReport(areaId,employeeId,rests){
-  const a=S.areas[areaId]; const lines=[]; const orders=new Set(); const warnings=[];
-  for(const it of a.items||[]){
-    const r=rests[it.materialId]; if(r===undefined||r===""||r===null)continue;
-    const rest=Math.max(0,num(r)); const refill=Math.max(0,it.soll-rest);
-    lines.push({materialId:it.materialId,soll:it.soll,rest,refill});
-    if(refill>0){
-      const sid=stockId(a.buildingId,it.materialId); const s=S.stock[sid];
-      if(s){const ns=Object.assign({},s,{qty:Math.max(0,s.qty-refill)}); if(s.qty-refill<0)warnings.push(S.materials[it.materialId]?.name);
-        await save("stock",ns); const o=await ensureOrderLine(a.buildingId,it.materialId); if(o)orders.add(o.id)}
-    }
+/* Mitarbeiter zählt das Vorratslager: Bestand wird überschrieben, Verbrauch = Differenz */
+async function submitCount(buildingId,employeeId,counts){
+  const lines=[];
+  for(const [mid,v] of Object.entries(counts)){
+    const sid=stockId(buildingId,mid); const s=S.stock[sid]; if(!s)continue;
+    const counted=Math.max(0,num(v)); const prev=num(s.qty);
+    lines.push({materialId:mid,prev,counted,used:Math.max(0,prev-counted)});
+    if(counted!==prev)await save("stock",Object.assign({},s,{qty:counted,countedAt:new Date().toISOString()}));
+    await ensureOrderLine(buildingId,mid);
   }
-  const rep={id:uid("r"),areaId,buildingId:a.buildingId,customerId:S.buildings[a.buildingId]?.customerId||"",employeeId,at:new Date().toISOString(),date:today(),lines};
+  const rep={id:uid("r"),buildingId,customerId:S.buildings[buildingId]?.customerId||"",employeeId,at:new Date().toISOString(),date:today(),lines};
   await save("reports",rep);
-  return {rep,orders:[...orders],warnings};
+  const low=lines.filter(l=>{const s=S.stock[stockId(buildingId,l.materialId)];return s&&s.qty<s.min});
+  return {rep,low};
 }
-async function checkAllStock(){let n=0;for(const s of list("stock")){if(s.qty<s.min){await ensureOrderLine(s.buildingId,s.materialId);n++}}toast(n?n+" Artikel unter Mindestbestand: Bestellvorschläge aktualisiert":"Alle Bestände sind über dem Mindestbestand")}
+async function checkAllStock(){let n=0;for(const s of list("stock")){if(s.qty<s.min)n++;await ensureOrderLine(s.buildingId,s.materialId)}toast(n?n+" Artikel unter Mindestbestand: Bestellvorschläge aktualisiert":"Alle Bestände sind über dem Mindestbestand")}
 
 /* ---------- Rahmen & Navigation ---------- */
 function currentView(){if(!isAdmin)return"emp";return UI.view||(ls.get("mr-view")||"admin")}
 function setView(v){UI.view=v;ls.set("mr-view",v);render()}
 const ADMIN_TABS=[["start","Übersicht"],["bestellungen","Bestellungen"],["lager","Lager"],["plan","Einsatzplan"],["zeiten","Arbeitszeiten"],["auswertung","Auswertung"],["stamm","Stammdaten"]];
-const EMP_TABS=[["heute","Heute"],["melden","Bestand melden"]];
+const EMP_TABS=[["heute","Heute"],["melden","Lager melden"]];
 function renderChrome(){
   const v=currentView(); const rb=$("#roleBtn");
   rb.hidden=!isAdmin; rb.textContent=v==="admin"?"Zur Mitarbeiter-App":"Zur Verwaltung";
@@ -251,7 +258,7 @@ function render(){
     else vEmployee(m);
   }catch(e){console.error(e);m.innerHTML='<div class="empty">Fehler bei der Anzeige: '+esc(e.message)+'</div>'}
 }
-function readHash(){const h=(location.hash||"").slice(1);const mt=h.match(/^bereich-([A-Za-z0-9]+)$/);if(mt&&S.areas[mt[1]]&&UI.hashDone!==h){UI.hashDone=h;UI.areaSel=mt[1];UI.empTab="melden";UI.view="emp"}}
+function readHash(){const h=(location.hash||"").slice(1);const mt=h.match(/^lager-([A-Za-z0-9]+)$/);if(mt&&S.buildings[mt[1]]&&UI.hashDone!==h){UI.hashDone=h;UI.areaSel=mt[1];UI.empTab="melden";UI.view="emp"}}
 window.addEventListener("hashchange",()=>{UI.hashDone=null;render()});
 
 /* ---------- Mitarbeiter-Ansicht ---------- */
@@ -272,7 +279,7 @@ function vEmployee(m){
     const items=tasks.map(t=>{const a=S.areas[t.areaId];const log=S.timelogs[k+"_"+t.id+"_"+e.id];const st=log?(log.end?"done":"run"):"";
       return `<div class="task ${st}"><div class="where">${esc(areaPath(a))}</div><h3>${esc(a?.name||"Bereich")} · ${esc(t.title)}</h3>
       ${st==="done"?`<div class="row"><span class="chip ok">Erledigt</span><span class="small">${hm(log.start)}–${hm(log.end)} Uhr · ${hhmm(mins(log.start,log.end))}</span></div>
-        <button class="btn" data-rep="${esc(t.areaId)}">Bestand für diesen Bereich melden</button>`
+        <button class="btn" data-rep="${esc(a?.buildingId||"")}">Vorratslager ${esc(S.buildings[a?.buildingId]?.name||"")} melden</button>`
       :st==="run"?`<div class="row"><span class="chip info">Läuft seit ${hm(log.start)} Uhr</span></div><button class="btn big primary" data-end="${esc(t.id)}">Aufgabe beenden</button>`
       :`<div class="small muted">Geplant: ${t.minutes?t.minutes+" Min.":"–"}</div><button class="btn big leaf" data-start="${esc(t.id)}">Aufgabe starten</button>`}</div>`}).join("");
     const free=list("timelogs").filter(l=>l.employeeId===e.id&&!l.taskId&&(!l.end||l.date===k)).sort((a,b)=>(a.start||"").localeCompare(b.start||""));
@@ -293,34 +300,33 @@ function vEmployee(m){
     m.querySelectorAll("[data-rep]").forEach(b=>b.onclick=()=>{UI.areaSel=b.dataset.rep;UI.empTab="melden";UI.lastReport=null;render()});
   } else {
     if(UI.lastReport){
-      const r=UI.lastReport; const a=S.areas[r.rep.areaId]; const fill=r.rep.lines.filter(l=>l.refill>0);
-      m.innerHTML=`<div class="card"><h2>Danke, Meldung gespeichert</h2><div class="muted small">${esc(areaPath(a))} · ${esc(a?.name)}</div>
-        ${fill.length?`<div class="label">Bitte aus dem Lager auffüllen</div><div>${fill.map(l=>{const mt=S.materials[l.materialId];return `<div class="mat"><div class="nm"><b>${esc(mt?.name)}</b><span class="small muted">Rest ${fmtN(l.rest)} → Soll ${fmtN(l.soll)}</span></div><b>${fmtN(l.refill)} ${esc(mt?.unit)}</b></div>`}).join("")}</div>`:'<div class="note">Alles ist voll, nichts aufzufüllen.</div>'}
-        ${r.warnings.length?`<div class="note">Laut System reicht der Lagerbestand nicht für: ${esc(r.warnings.join(", "))}. Die Verwaltung ist informiert.</div>`:""}
-        <button class="btn big primary" id="again">Weiteren Bereich melden</button></div>`;
+      const r=UI.lastReport; const b=S.buildings[r.rep.buildingId];
+      m.innerHTML=`<div class="card"><h2>Danke, Lagerbestand gespeichert</h2><div class="muted small">${esc(S.customers[b?.customerId]?.name||"")} · ${esc(b?.name)} · ${r.rep.lines.length} Artikel gezählt</div>
+        ${r.low.length?`<div class="note">Unter Mindestbestand und zur Bestellung vorgemerkt: ${esc(r.low.map(l=>S.materials[l.materialId]?.name).join(", "))}</div>`:'<div class="note">Alle gezählten Artikel sind ausreichend vorhanden.</div>'}
+        <button class="btn big primary" id="again">Weiteres Lager melden</button></div>`;
       $("#again").onclick=()=>{UI.lastReport=null;UI.areaSel=null;render()};
       return;
     }
-    const a=UI.areaSel&&S.areas[UI.areaSel];
-    if(!a){
-      const groups=list("buildings").sort(byName).map(b=>{const as=list("areas").filter(x=>x.buildingId===b.id).sort(byName);if(!as.length)return"";
-        return `<div class="label">${esc(S.customers[b.customerId]?.name||"")} · ${esc(b.name)}</div><div class="grid">${as.map(x=>`<button class="btn big" data-a="${esc(x.id)}">${esc(x.name)}</button>`).join("")}</div>`}).join("");
-      m.innerHTML=`${head}<div class="card"><h2>Welcher Bereich?</h2><p class="small muted">Oder einfach den QR-Code im Bereich scannen.</p>${groups||'<div class="empty">Noch keine Bereiche angelegt.</div>'}</div>`;
-      m.querySelectorAll("[data-a]").forEach(b=>b.onclick=()=>{UI.areaSel=b.dataset.a;render()});
+    const b=UI.areaSel&&S.buildings[UI.areaSel];
+    if(!b){
+      const groups=list("customers").sort(byName).map(c=>{const bs=list("buildings").filter(x=>x.customerId===c.id).sort(byName);if(!bs.length)return"";
+        return `<div class="label">${esc(c.name)}</div><div class="grid">${bs.map(x=>`<button class="btn big" data-b="${esc(x.id)}">${esc(x.name)}</button>`).join("")}</div>`}).join("");
+      m.innerHTML=`${head}<div class="card"><h2>Welches Vorratslager?</h2><p class="small muted">Oder den QR-Code am Lager scannen.</p>${groups||'<div class="empty">Noch keine Gebäude angelegt.</div>'}</div>`;
+      m.querySelectorAll("[data-b]").forEach(x=>x.onclick=()=>{UI.areaSel=x.dataset.b;render()});
     } else {
-      const items=(a.items||[]).filter(i=>S.materials[i.materialId]);
-      m.innerHTML=`${head}<form class="card" id="repF"><div><div class="where small muted">${esc(areaPath(a))}</div><h2>${esc(a.name)}</h2></div>
-        <p class="small muted">Trage den Restbestand ein, der noch im Bereich ist. Leer lassen, wenn du ein Material nicht geprüft hast.</p>
-        <div>${items.map(i=>{const mt=S.materials[i.materialId];return `<div class="mat"><div class="nm"><b>${esc(mt.name)}</b><span class="small muted">Soll: ${fmtN(i.soll)} ${esc(mt.unit)}</span></div>
-          <div class="step"><button type="button" data-d="-1" data-m="${esc(i.materialId)}" aria-label="weniger">−</button><input type="number" inputmode="decimal" min="0" id="r_${esc(i.materialId)}" name="${esc(i.materialId)}" placeholder="–"><button type="button" data-d="1" data-m="${esc(i.materialId)}" aria-label="mehr">+</button></div></div>`}).join("")||'<div class="empty">Für diesen Bereich sind noch keine Materialien hinterlegt.</div>'}</div>
-        <div class="row"><button type="button" class="btn" id="back">Anderer Bereich</button><button type="button" class="btn" id="allfull">Alles voll</button></div>
-        <button class="btn big primary" ${items.length?"":"disabled"}>Meldung absenden</button></form>`;
-      m.querySelectorAll("[data-d]").forEach(b=>b.onclick=()=>{const inp=document.getElementById("r_"+b.dataset.m);const it=items.find(i=>i.materialId===b.dataset.m);let v=inp.value===""?(b.dataset.d==="-1"?it.soll:0):num(inp.value);v=Math.max(0,v+num(b.dataset.d));inp.value=v});
-      $("#allfull").onclick=()=>items.forEach(i=>document.getElementById("r_"+i.materialId).value=i.soll);
+      const items=list("stock").filter(s=>s.buildingId===b.id&&S.materials[s.materialId]).sort((x,y)=>byName(S.materials[x.materialId],S.materials[y.materialId]));
+      m.innerHTML=`${head}<form class="card" id="repF"><div><div class="small muted">${esc(S.customers[b.customerId]?.name||"")}${b.storageNote?" · "+esc(b.storageNote):""}</div><h2>Vorratslager ${esc(b.name)}</h2></div>
+        <p class="small muted">Zähle, wie viele <b>ungeöffnete Verpackungseinheiten</b> noch im Lager sind. Leer lassen, wenn du einen Artikel nicht gezählt hast.</p>
+        <div>${items.map(s=>{const mt=S.materials[s.materialId];return `<div class="mat"><div class="nm"><b>${esc(mt.name)}</b><span class="small muted">${esc(mt.unit)}${mt.perPack?" à "+fmtN(mt.perPack)+" "+esc(mt.pieceUnit||"Stück"):""} · zuletzt ${fmtN(s.qty)}</span></div>
+          <div class="step"><button type="button" data-d="-1" data-m="${esc(s.materialId)}" aria-label="weniger">−</button><input type="number" inputmode="decimal" min="0" id="r_${esc(s.materialId)}" placeholder="–"><button type="button" data-d="1" data-m="${esc(s.materialId)}" aria-label="mehr">+</button></div></div>`}).join("")||'<div class="empty">In diesem Lager sind noch keine Artikel hinterlegt. Die Verwaltung pflegt sie unter „Lager“.</div>'}</div>
+        <div class="row"><button type="button" class="btn" id="back">Anderes Lager</button><button type="button" class="btn" id="same">Rest unverändert übernehmen</button></div>
+        <button class="btn big primary" ${items.length?"":"disabled"}>Bestand absenden</button></form>`;
+      m.querySelectorAll("[data-d]").forEach(x=>x.onclick=()=>{const inp=document.getElementById("r_"+x.dataset.m);const s=items.find(i=>i.materialId===x.dataset.m);let v=inp.value===""?num(s.qty):num(inp.value);v=Math.max(0,v+num(x.dataset.d));inp.value=v});
+      $("#same").onclick=()=>items.forEach(s=>{const i=document.getElementById("r_"+s.materialId);if(i.value==="")i.value=s.qty});
       $("#back").onclick=()=>{UI.areaSel=null;history.replaceState(null,"",location.pathname+location.search);render()};
-      $("#repF").onsubmit=async ev=>{ev.preventDefault();const rests={};items.forEach(i=>{const v=document.getElementById("r_"+i.materialId).value;if(v!=="")rests[i.materialId]=v});
-        if(!Object.keys(rests).length){toast("Bitte mindestens einen Restbestand eintragen");return}
-        ev.submitter&&(ev.submitter.disabled=true);UI.lastReport=await submitReport(a.id,e.id,rests);render();window.scrollTo(0,0)};
+      $("#repF").onsubmit=async ev=>{ev.preventDefault();const counts={};items.forEach(s=>{const v=document.getElementById("r_"+s.materialId).value;if(v!=="")counts[s.materialId]=v});
+        if(!Object.keys(counts).length){toast("Bitte mindestens einen Bestand eintragen");return}
+        ev.submitter&&(ev.submitter.disabled=true);UI.lastReport=await submitCount(b.id,e.id,counts);render();window.scrollTo(0,0)};
     }
   }
   const c=$("#chg"); if(c)c.onclick=()=>{ls.set("mr-emp","");render()};
@@ -331,7 +337,7 @@ function vStart(m){
   const drafts=list("orders").filter(o=>o.status==="entwurf"); const low=list("stock").filter(s=>s.qty<s.min);
   const k=today(); const todays=[]; list("tasks").forEach(t=>{if((t.weekdays||[]).includes(wd(new Date())))todays.push(t)});
   const logs=list("timelogs").filter(l=>l.date===k); const done=todays.filter(t=>logs.some(l=>l.taskId===t.id&&l.end)).length;
-  const reps=list("reports").sort((a,b)=>b.at.localeCompare(a.at)); const wk=reps.filter(r=>Date.now()-new Date(r.at)<7*864e5).length;
+  const reps=list("reports").filter(r=>r.type!=="eingang").sort((a,b)=>b.at.localeCompare(a.at)); const wk=reps.filter(r=>Date.now()-new Date(r.at)<7*864e5).length;
   m.innerHTML=`${mode==="local"?'<div class="note">Demo-Modus: Die Daten liegen nur in diesem Browser. In der geteilten Version sehen alle dieselben Daten.</div>':""}
   <div class="kpis"><div class="kpi"><b>${drafts.length}</b><span>Bestellvorschläge zur Freigabe</span></div><div class="kpi"><b>${low.length}</b><span>Artikel unter Mindestbestand</span></div>
   <div class="kpi"><b>${done}/${todays.length}</b><span>Aufgaben heute erledigt</span></div><div class="kpi"><b>${wk}</b><span>Meldungen in 7 Tagen</span></div></div>
@@ -341,44 +347,59 @@ function vStart(m){
    <div class="card"><h3>Heute geplant</h3>${todays.length?todays.map(t=>{const a=S.areas[t.areaId];const l=logs.filter(x=>x.taskId===t.id);const st=l.some(x=>x.end)?'<span class="chip ok">erledigt</span>':l.length?'<span class="chip info">läuft</span>':'<span class="chip warn">offen</span>';
      return `<div class="row between"><div><b>${esc(a?.name)}</b> <span class="small muted">${esc(S.buildings[a?.buildingId]?.name)} · ${esc(t.title)}</span></div>${st}</div>`}).join(""):'<div class="empty">Heute ist nichts geplant.</div>'}</div>
   </div>
-  <div class="card"><h3>Letzte Meldungen</h3>${reps.length?`<div class="tbl"><table><tr><th>Zeit</th><th>Bereich</th><th>Mitarbeiter</th><th class="num">aufgefüllt</th></tr>${reps.slice(0,10).map(r=>{const a=S.areas[r.areaId];return `<tr><td>${dDE(r.date)} ${hm(r.at)}</td><td>${esc(S.buildings[r.buildingId]?.name)} · ${esc(a?.name)}</td><td>${esc(S.employees[r.employeeId]?.name)}</td><td class="num">${r.lines.filter(l=>l.refill>0).length} Pos.</td></tr>`}).join("")}</table></div>`:'<div class="empty">Noch keine Meldungen. Sie erscheinen hier, sobald ein Mitarbeiter einen Restbestand meldet.</div>'}</div>`;
+  <div class="card"><h3>Letzte Meldungen</h3>${reps.length?`<div class="tbl"><table><tr><th>Zeit</th><th>Lager</th><th>Mitarbeiter</th><th class="num">gezählt</th></tr>${reps.slice(0,10).map(r=>`<tr><td>${dDE(r.date)} ${hm(r.at)}</td><td>${esc(S.buildings[r.buildingId]?.name)}</td><td>${esc(S.employees[r.employeeId]?.name)}</td><td class="num">${(r.lines||[]).length} Artikel</td></tr>`).join("")}</table></div>`:'<div class="empty">Noch keine Meldungen. Sie erscheinen hier, sobald ein Mitarbeiter ein Vorratslager zählt.</div>'}</div>`;
   $("#goL").onclick=()=>{UI.adminTab="lager";render()};
 }
 
 /* ---------- Verwaltung: Bestellungen ---------- */
 function orderMail(o){
-  const b=S.buildings[o.buildingId]; const sup=S.suppliers[o.supplierId]; const st=settings();
+  o=normLines(o); const sup=S.suppliers[o.supplierId]; const st=settings();
   const lines=o.lines.map(l=>{const mt=S.materials[l.materialId];return `- ${fmtN(l.qty)} ${mt?.unit||""}  Art.-Nr. ${mt?.articleNo||"–"}  ${mt?.name||""}`}).join("\n");
-  const subject=`Bestellung ${st.company} – ${b?.name||""}`;
-  const body=`Sehr geehrte Damen und Herren,\n\nhiermit bestellen wir folgende Artikel:\n\n${lines}\n\nLieferadresse: ${b?.address||b?.name||""}\n\nVielen Dank und freundliche Grüße\n${st.signature}`;
+  const subject=`Bestellung ${st.company}`;
+  const body=`Sehr geehrte Damen und Herren,\n\nhiermit bestellen wir folgende Artikel:\n\n${lines}\n\nLieferadresse:\n${st.deliveryAddress||"(Hauptanlieferadresse unter Einstellungen eintragen)"}\n\nVielen Dank und freundliche Grüße\n${st.signature}`;
   return {to:sup?.email||"",subject,body};
 }
 function vOrders(m){
-  const os=list("orders").sort((a,b)=>(b.updatedAt||b.createdAt||"").localeCompare(a.updatedAt||a.createdAt||""));
+  const os=list("orders").map(normLines).sort((a,b)=>(b.updatedAt||b.createdAt||"").localeCompare(a.updatedAt||a.createdAt||""));
   const grp={entwurf:[],bestellt:[],geliefert:[]}; os.forEach(o=>(grp[o.status]||grp.entwurf).push(o));
-  const card=o=>{const b=S.buildings[o.buildingId];const sup=S.suppliers[o.supplierId];const sum=o.lines.reduce((s,l)=>s+l.qty*(S.materials[l.materialId]?.price||0),0);
-    return `<div class="card"><div class="row between"><div><h3>${esc(sup?.name||"Ohne Lieferant")}</h3><div class="small muted">Lieferung an ${esc(b?.name)} · ${o.status==="entwurf"?"Vorschlag vom "+dDE((o.createdAt||"").slice(0,10)):o.status==="bestellt"?"bestellt am "+dDE((o.orderedAt||"").slice(0,10)):"geliefert am "+dDE((o.deliveredAt||"").slice(0,10))}</div></div>
-      <span class="chip ${o.status==="entwurf"?"warn":o.status==="bestellt"?"info":"ok"}">${o.status==="entwurf"?"zur Freigabe":o.status==="bestellt"?"bestellt":"geliefert"}</span></div>
-      <div>${o.lines.map((l,i)=>{const mt=S.materials[l.materialId];const s=S.stock[stockId(o.buildingId,l.materialId)];return `<div class="mat"><div class="nm"><b>${esc(mt?.name)}</b><span class="small muted">Art.-Nr. ${esc(mt?.articleNo)} · Lager ${s?fmtN(s.qty)+" / Min "+fmtN(s.min):"–"}</span></div>
-        <div class="row" style="flex-wrap:nowrap">${o.status==="entwurf"?`<input class="n" type="number" min="0" id="q_${esc(o.id)}_${i}" value="${l.qty}" data-o="${esc(o.id)}" data-i="${i}" aria-label="Menge">`:`<b>${fmtN(l.qty)}</b>`}<span class="small">${esc(mt?.unit)}</span>${o.status==="entwurf"?`<button class="btn sm" data-rm="${esc(o.id)}" data-i="${i}" aria-label="Position entfernen">✕</button>`:""}</div></div>`}).join("")}</div>
+  const bn=id=>esc(S.buildings[id]?.name||"?");
+  const card=o=>{const sup=S.suppliers[o.supplierId];const sum=o.lines.reduce((s,l)=>s+l.qty*(S.materials[l.materialId]?.price||0),0);const ed=o.status==="entwurf";
+    return `<div class="card"><div class="row between"><div><h3>${esc(sup?.name||"Ohne Lieferant")}</h3><div class="small muted">Lieferung an Hauptanlieferadresse · ${ed?"Vorschlag vom "+dDE((o.createdAt||"").slice(0,10)):o.status==="bestellt"?"bestellt am "+dDE((o.orderedAt||"").slice(0,10)):"geliefert am "+dDE((o.deliveredAt||"").slice(0,10))}</div></div>
+      <span class="chip ${ed?"warn":o.status==="bestellt"?"info":"ok"}">${ed?"zur Freigabe":o.status==="bestellt"?"bestellt":"geliefert"}</span></div>
+      <div>${o.lines.map((l,i)=>{const mt=S.materials[l.materialId];const parts=Object.entries(l.parts||{}).filter(([,q])=>q>0);
+        return `<div class="mat"><div class="nm"><b>${esc(mt?.name)}</b><span class="small muted">Art.-Nr. ${esc(mt?.articleNo)}${parts.length?" · für "+parts.map(([b,q])=>bn(b)+": "+fmtN(q)).join(", "):""}${l.auto===false?" · Menge angepasst":""}</span></div>
+        <div class="row" style="flex-wrap:nowrap">${ed?`<input class="n" type="number" min="0" id="q_${esc(o.id)}_${i}" value="${l.qty}" data-o="${esc(o.id)}" data-i="${i}" aria-label="Menge">`:`<b>${fmtN(l.qty)}</b>`}<span class="small">${esc(mt?.unit)}</span>${ed?`<button class="btn sm" data-rm="${esc(o.id)}" data-i="${i}" aria-label="Position entfernen">✕</button>`:""}</div></div>`}).join("")}</div>
       <div class="row between"><span class="small muted">ca. ${eur(sum)} netto (letzter Rechnungspreis)</span><div class="row">
-      ${o.status==="entwurf"?`<button class="btn" data-addl="${esc(o.id)}">Position hinzufügen</button><button class="btn" data-mail="${esc(o.id)}">Mail ansehen</button><button class="btn primary" data-ok="${esc(o.id)}">Freigeben</button><button class="btn danger" data-del="${esc(o.id)}">Verwerfen</button>`
+      ${ed?`<button class="btn" data-addl="${esc(o.id)}">Position hinzufügen</button><button class="btn" data-mail="${esc(o.id)}">Mail ansehen</button><button class="btn primary" data-ok="${esc(o.id)}">Freigeben</button><button class="btn danger" data-del="${esc(o.id)}">Verwerfen</button>`
        :o.status==="bestellt"?`<button class="btn" data-mail="${esc(o.id)}">Mail ansehen</button><button class="btn leaf" data-in="${esc(o.id)}">Wareneingang buchen</button>`:""}</div></div></div>`};
   m.innerHTML=`<div class="row between"><h2>Bestellungen</h2><button class="btn" id="chk">Bestände jetzt prüfen</button></div>
-   <p class="small muted">Fällt ein Lagerbestand unter den Mindestbestand, entsteht hier automatisch ein Vorschlag, gebündelt je Lieferant und Gebäude. Nach deiner Freigabe öffnet sich die fertige Mail.</p>
+   <p class="small muted">Fällt ein Lagerbestand unter den Mindestbestand, wird der Artikel automatisch vorgemerkt. Je Lieferant gibt es einen Vorschlag, die Mengen aller Gebäude sind pro Artikel aufsummiert. Geliefert wird an die Hauptanlieferadresse${settings().deliveryAddress?"":" (bitte unter Stammdaten › Einstellungen eintragen)"}.</p>
    ${grp.entwurf.map(card).join("")||'<div class="empty">Keine offenen Bestellvorschläge.</div>'}
    ${grp.bestellt.length?'<h3>Bestellt, Lieferung offen</h3>'+grp.bestellt.map(card).join(""):""}
    ${grp.geliefert.length?'<h3>Geliefert</h3>'+grp.geliefert.slice(0,10).map(card).join(""):""}`;
+  const get=id=>normLines(S.orders[id]);
   $("#chk").onclick=checkAllStock;
-  m.querySelectorAll("input[data-o]").forEach(inp=>inp.onchange=()=>{const o=JSON.parse(JSON.stringify(S.orders[inp.dataset.o]));const l=o.lines[+inp.dataset.i];l.qty=Math.max(0,num(inp.value));l.auto=false;save("orders",o)});
-  m.querySelectorAll("[data-rm]").forEach(b=>b.onclick=()=>{const o=JSON.parse(JSON.stringify(S.orders[b.dataset.rm]));o.lines.splice(+b.dataset.i,1);o.lines.length?save("orders",o):del("orders",o.id)});
+  m.querySelectorAll("input[data-o]").forEach(inp=>inp.onchange=()=>{const o=get(inp.dataset.o);const l=o.lines[+inp.dataset.i];l.qty=Math.max(0,num(inp.value));l.auto=l.qty===partsSum(l)?true:false;save("orders",o)});
+  m.querySelectorAll("[data-rm]").forEach(b=>b.onclick=()=>{const o=get(b.dataset.rm);o.lines.splice(+b.dataset.i,1);o.lines.length?save("orders",o):del("orders",o.id)});
   m.querySelectorAll("[data-mail]").forEach(b=>b.onclick=()=>showMail(S.orders[b.dataset.mail],false));
   m.querySelectorAll("[data-ok]").forEach(b=>b.onclick=()=>showMail(S.orders[b.dataset.ok],true));
   m.querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>confirmBtn(b,()=>del("orders",b.dataset.del)));
-  m.querySelectorAll("[data-in]").forEach(b=>b.onclick=()=>confirmBtn(b,async()=>{const o=JSON.parse(JSON.stringify(S.orders[b.dataset.in]));for(const l of o.lines){const sid=stockId(o.buildingId,l.materialId);const s=S.stock[sid]||{id:sid,buildingId:o.buildingId,materialId:l.materialId,qty:0,min:0,max:0};await save("stock",Object.assign({},s,{qty:s.qty+l.qty}))}o.status="geliefert";o.deliveredAt=new Date().toISOString();await save("orders",o);toast("Wareneingang gebucht, Lager aktualisiert")},"Menge ins Lager buchen?"));
-  m.querySelectorAll("[data-addl]").forEach(b=>b.onclick=()=>{const o=S.orders[b.dataset.addl];const mats=list("materials").filter(x=>(x.supplierId||"none")===o.supplierId).sort(byName);
-    openDlg(`<h2>Position hinzufügen</h2><label class="f"><span>Material</span><select id="al_m">${mats.map(x=>`<option value="${esc(x.id)}">${esc(x.name)} (${esc(x.unit)})</option>`).join("")}</select></label><label class="f"><span>Menge</span><input type="number" id="al_q" value="1" min="1"></label>`,
-    async()=>{const c=JSON.parse(JSON.stringify(o));c.lines.push({materialId:$("#al_m").value,qty:num($("#al_q").value),auto:false});await save("orders",c)})});
+  m.querySelectorAll("[data-in]").forEach(b=>b.onclick=()=>receiveOrder(get(b.dataset.in)));
+  m.querySelectorAll("[data-addl]").forEach(b=>b.onclick=()=>{const o=get(b.dataset.addl);const mats=list("materials").filter(x=>(x.supplierId||"none")===o.supplierId).sort(byName);
+    openDlg(`<h2>Position hinzufügen</h2><label class="f"><span>Material</span><select id="al_m">${mats.map(x=>`<option value="${esc(x.id)}">${esc(x.name)} (${esc(x.unit)})</option>`).join("")}</select></label>
+      <label class="f"><span>Für Lager</span><select id="al_b">${list("buildings").sort(byName).map(x=>`<option value="${esc(x.id)}">${esc((S.customers[x.customerId]?.name||"")+" · "+x.name)}</option>`).join("")}</select></label>
+      <label class="f"><span>Menge (Verpackungseinheiten)</span><input type="number" id="al_q" value="1" min="1"></label>`,
+    async()=>{const mid=$("#al_m").value,bid=$("#al_b").value,q=num($("#al_q").value);if(!(q>0))return false;let l=o.lines.find(x=>x.materialId===mid);if(!l){l={materialId:mid,qty:0,parts:{},auto:true};o.lines.push(l)}l.parts[bid]=num(l.parts[bid])+q;l.qty=l.auto===false?l.qty+q:partsSum(l);await save("orders",o)})});
+}
+/* Wareneingang: Mengen auf die Gebäudelager verteilen (Vorschlag aus dem Bestellvorschlag, änderbar) */
+function receiveOrder(o){
+  const bs=list("buildings").sort(byName);
+  openDlg(`<h2>Wareneingang buchen</h2><p class="small muted">Wie viel geht in welches Vorratslager? Vorbelegt mit den Mengen aus dem Bestellvorschlag.</p>
+   ${o.lines.map((l,i)=>{const mt=S.materials[l.materialId];const rest=Math.max(0,l.qty-partsSum(l));return `<div class="card" style="padding:12px"><b>${esc(mt?.name)}</b><span class="small muted">${fmtN(l.qty)} ${esc(mt?.unit)} geliefert</span>
+     <div class="grid">${bs.map((b,j)=>`<label class="f"><span>${esc(b.name)}</span><input type="number" min="0" id="wi_${i}_${j}" value="${num(l.parts?.[b.id])+(j===0&&!partsSum(l)?rest:0)}"></label>`).join("")}</div></div>`}).join("")}`,
+   async()=>{for(const [i,l] of o.lines.entries()){for(const [j,b] of bs.entries()){const q=num($("#wi_"+i+"_"+j).value);if(q>0){const sid=stockId(b.id,l.materialId);const s=S.stock[sid]||{id:sid,buildingId:b.id,materialId:l.materialId,qty:0,min:0,max:0};await save("stock",Object.assign({},s,{qty:num(s.qty)+q}));
+       const rep={id:uid("w"),type:"eingang",buildingId:b.id,customerId:b.customerId,employeeId:"",at:new Date().toISOString(),date:today(),lines:[{materialId:l.materialId,prev:num(s.qty),counted:num(s.qty)+q,used:0,received:q}]};await save("reports",rep)}}}
+     const c=JSON.parse(JSON.stringify(o));c.status="geliefert";c.deliveredAt=new Date().toISOString();await save("orders",c);toast("Wareneingang gebucht, Lager aktualisiert")},"Einbuchen");
 }
 function confirmBtn(b,fn,txt){if(b.dataset.armed){fn();return}b.dataset.armed="1";const old=b.textContent;b.textContent=txt||"Wirklich?";setTimeout(()=>{if(b.isConnected){b.textContent=old;delete b.dataset.armed}},3500)}
 function showMail(o,approve){
@@ -400,17 +421,17 @@ function vStock(m){
   const rows=list("stock").filter(s=>s.buildingId===UI.building).sort((x,y)=>byName(S.materials[x.materialId]||{},S.materials[y.materialId]||{}));
   const have=new Set(rows.map(r=>r.materialId)); const avail=list("materials").filter(x=>!have.has(x.id)).sort(byName);
   m.innerHTML=`<div class="row between"><h2>Lagerbestand</h2><select id="bSel" style="width:auto">${bs.map(x=>`<option value="${esc(x.id)}" ${x.id===UI.building?"selected":""}>${esc(S.customers[x.customerId]?.name||"")} · ${esc(x.name)}</option>`).join("")}</select></div>
-  <p class="small muted">Bestand, Mindestbestand und Zielbestand je Material im Vorratslager. Bestellt wird die Menge bis zum Zielbestand. Änderungen werden sofort gespeichert.</p>
+  <p class="small muted">Alle Mengen in Verpackungseinheiten, so wie bestellt wird. Fällt der Bestand unter den Mindestbestand, wird die Menge bis zum Zielbestand zur Bestellung vorgemerkt. Änderungen werden sofort gespeichert.</p>
   ${b?`<div class="tbl"><table><tr><th>Material</th><th>Lieferant</th><th class="num">Bestand</th><th class="num">Min</th><th class="num">Ziel</th><th>Status</th><th></th></tr>
-   ${rows.map(s=>{const mt=S.materials[s.materialId];const st=stockState(s);return `<tr><td>${esc(mt?.name||"?")}<div class="small muted">${esc(mt?.articleNo)} · ${esc(mt?.unit)}</div></td><td class="small">${esc(S.suppliers[mt?.supplierId]?.name||"–")}</td>
+   ${rows.map(s=>{const mt=S.materials[s.materialId];const st=stockState(s);return `<tr><td>${esc(mt?.name||"?")}<div class="small muted">${esc(mt?.articleNo)} · ${esc(mt?.unit)}${mt?.perPack?" à "+fmtN(mt.perPack)+" "+esc(mt.pieceUnit||"Stück"):""}</div></td><td class="small">${esc(S.suppliers[mt?.supplierId]?.name||"–")}</td>
     ${["qty","min","max"].map(f=>`<td class="num"><input class="n" type="number" min="0" id="s_${esc(s.id)}_${f}" data-s="${esc(s.id)}" data-f="${f}" value="${s[f]??0}"></td>`).join("")}
-    <td><span class="chip ${st}">${st==="ok"?"ok":st==="warn"?"niedrig":"leer"}</span>${(()=>{const o=list("orders").find(o=>o.buildingId===s.buildingId&&o.status!=="geliefert"&&o.lines.some(l=>l.materialId===s.materialId));return o?` <span class="chip info">${o.status==="entwurf"?"Vorschlag":"bestellt"}</span>`:""})()}</td><td><button class="btn sm" data-rs="${esc(s.id)}" aria-label="aus Lager entfernen">✕</button></td></tr>`}).join("")||'<tr><td colspan="7" class="muted">Noch keine Materialien in diesem Lager.</td></tr>'}</table></div>
-  <div class="card"><h3>Material ins Lager aufnehmen</h3><div class="row"><select id="addM" style="flex:1;min-width:200px">${avail.map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join("")}</select><button class="btn" id="addS">Aufnehmen</button><button class="btn" id="fromAreas">Alle Bereichsmaterialien aufnehmen</button></div></div>`:'<div class="empty">Lege zuerst unter Stammdaten ein Gebäude an.</div>'}`;
+    <td><span class="chip ${st}">${st==="ok"?"ok":st==="warn"?"niedrig":"leer"}</span>${(()=>{const o=list("orders").map(normLines).find(o=>o.status!=="geliefert"&&o.lines.some(l=>l.materialId===s.materialId&&num(l.parts?.[s.buildingId])>0));return o?` <span class="chip info">${o.status==="entwurf"?"Vorschlag":"bestellt"}</span>`:""})()}</td><td><button class="btn sm" data-rs="${esc(s.id)}" aria-label="aus Lager entfernen">✕</button></td></tr>`}).join("")||'<tr><td colspan="7" class="muted">Noch keine Materialien in diesem Lager.</td></tr>'}</table></div>
+  <div class="card"><h3>Material ins Lager aufnehmen</h3><div class="row"><select id="addM" style="flex:1;min-width:200px">${avail.map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join("")}</select><button class="btn" id="addS">Aufnehmen</button><button class="btn" id="fromAreas">Alle Artikel aus den Bereichen aufnehmen</button></div></div>`:'<div class="empty">Lege zuerst unter Stammdaten ein Gebäude an.</div>'}`;
   const sel=$("#bSel"); if(sel)sel.onchange=()=>{UI.building=sel.value;render()};
-  m.querySelectorAll("input[data-s]").forEach(inp=>inp.onchange=async()=>{const s=Object.assign({},S.stock[inp.dataset.s]);s[inp.dataset.f]=Math.max(0,num(inp.value));await save("stock",s);if(s.qty<s.min){await ensureOrderLine(s.buildingId,s.materialId);toast("Unter Mindestbestand: Bestellvorschlag erstellt")}});
+  m.querySelectorAll("input[data-s]").forEach(inp=>inp.onchange=async()=>{const s=Object.assign({},S.stock[inp.dataset.s]);s[inp.dataset.f]=Math.max(0,num(inp.value));await save("stock",s);const o=await ensureOrderLine(s.buildingId,s.materialId);if(s.qty<s.min&&o)toast("Unter Mindestbestand: zur Bestellung vorgemerkt")});
   m.querySelectorAll("[data-rs]").forEach(b=>b.onclick=()=>confirmBtn(b,()=>del("stock",b.dataset.rs),"Entfernen?"));
   const add=$("#addS"); if(add)add.onclick=()=>{const mid=$("#addM").value;if(!mid)return;save("stock",{id:stockId(UI.building,mid),buildingId:UI.building,materialId:mid,qty:0,min:1,max:2})};
-  const fa=$("#fromAreas"); if(fa)fa.onclick=async()=>{let n=0;for(const a of list("areas").filter(a=>a.buildingId===UI.building))for(const it of a.items||[]){const sid=stockId(UI.building,it.materialId);if(!S.stock[sid]){await save("stock",{id:sid,buildingId:UI.building,materialId:it.materialId,qty:0,min:Math.max(1,Math.ceil(it.soll/2)),max:it.soll*2});n++}}toast(n+" Materialien aufgenommen")};
+  const fa=$("#fromAreas"); if(fa)fa.onclick=async()=>{let n=0;for(const a of list("areas").filter(a=>a.buildingId===UI.building))for(const it of a.items||[]){const sid=stockId(UI.building,it.materialId);if(!S.stock[sid]){await save("stock",{id:sid,buildingId:UI.building,materialId:it.materialId,qty:0,min:1,max:2});n++}}toast(n?n+" Artikel aufgenommen. Bitte Bestand, Mindest- und Zielbestand eintragen.":"Alle Artikel der Bereiche sind schon im Lager")};
 }
 
 /* ---------- Verwaltung: Einsatzplan ---------- */
@@ -483,7 +504,7 @@ function vEval(m){
   const inP=d=>per==="all"||d.startsWith(per);
   const out=list("customers").sort(byName).map(c=>{
     const reps=list("reports").filter(r=>r.customerId===c.id&&inP(r.date)); const agg={};
-    reps.forEach(r=>r.lines.forEach(l=>{if(l.refill>0){agg[l.materialId]=(agg[l.materialId]||0)+l.refill}}));
+    reps.forEach(r=>(r.lines||[]).forEach(l=>{const u=num(l.used??l.refill);if(u>0){agg[l.materialId]=(agg[l.materialId]||0)+u}}));
     const rows=Object.entries(agg).map(([mid,q])=>({mt:S.materials[mid],q,cost:q*(S.materials[mid]?.price||0)})).sort((a,b)=>b.cost-a.cost);
     const cost=rows.reduce((s,r)=>s+r.cost,0);
     const bIds=list("buildings").filter(b=>b.customerId===c.id).map(b=>b.id);
@@ -491,12 +512,28 @@ function vEval(m){
     return `<div class="card"><div class="row between"><h3>${esc(c.name)}</h3><div class="row"><span class="chip info">Material ${eur(cost)}</span><span class="chip info">Arbeitszeit ${hhmm(minutes)}</span></div></div>
      ${rows.length?`<div class="tbl"><table><tr><th>Material</th><th class="num">Verbrauch</th><th class="num">Kosten</th></tr>${rows.map(r=>`<tr><td>${esc(r.mt?.name||"?")}</td><td class="num">${fmtN(r.q)} ${esc(r.mt?.unit)}</td><td class="num">${eur(r.cost)}</td></tr>`).join("")}</table></div>`:'<div class="empty">Noch kein gemeldeter Verbrauch im Zeitraum.</div>'}</div>`}).join("");
   m.innerHTML=`<div class="row between"><h2>Auswertung je Kunde</h2><select id="evSel" style="width:auto"><option value="all">Gesamter Zeitraum</option>${months.map(x=>`<option value="${x}" ${x===per?"selected":""}>${x.slice(5)}/${x.slice(0,4)}</option>`).join("")}</select></div>
-  <p class="small muted">Verbrauch = aus dem Lager aufgefüllte Mengen laut Meldungen, bewertet mit dem letzten Rechnungspreis. Hilft bei Kalkulation und Preisgesprächen.</p>${out||'<div class="empty">Noch keine Kunden angelegt.</div>'}`;
+  <p class="small muted">Verbrauch = Abnahme des Lagerbestands zwischen zwei Zählungen (Wareneingänge herausgerechnet), bewertet mit dem letzten Rechnungspreis. Hilft bei Kalkulation und Preisgesprächen.</p>${out||'<div class="empty">Noch keine Kunden angelegt.</div>'}`;
   $("#evSel").onchange=e=>{UI.evalMonth=e.target.value;render()};
 }
 
+/* ---------- Ausstattungslisten je Bereich (zum Ausdrucken) ---------- */
+function areaListRows(a){return (a.items||[]).filter(i=>S.materials[i.materialId]).map(i=>{const mt=S.materials[i.materialId];return {no:mt.articleNo||"",name:mt.name,qty:i.soll,unit:mt.pieceUnit||"Stück"}})}
+function areaListsHtml(bIds){
+  const st=settings(); const css="body{font-family:Arial,Helvetica,sans-serif;color:#15232C;margin:24px}h1{font-size:20px;margin:0 0 4px;color:#1D506B}h2{font-size:16px;margin:24px 0 6px;color:#1D506B}.sub{color:#5B6B76;font-size:12px;margin-bottom:12px}table{border-collapse:collapse;width:100%;font-size:13px}th,td{border:1px solid #C9D3DA;padding:6px 8px;text-align:left}th{background:#EEF3F6}td.n{text-align:right;white-space:nowrap}.area{page-break-inside:avoid}.bld{page-break-before:always}.bld:first-of-type{page-break-before:auto}footer{margin-top:18px;font-size:11px;color:#5B6B76}";
+  const blds=bIds.map(id=>S.buildings[id]).filter(Boolean).map(b=>{const as=list("areas").filter(a=>a.buildingId===b.id).sort(byName);
+    return `<section class="bld"><h1>${esc(b.name)} · Ausstattung der Bereiche</h1><div class="sub">${esc(S.customers[b.customerId]?.name||"")}${b.storageNote&&b.storageNote!=="Vorratslager"?" · Vorratslager: "+esc(b.storageNote):""}</div>
+    ${as.map(a=>{const r=areaListRows(a);return `<div class="area"><h2>${esc(a.name)}</h2>${r.length?`<table><tr><th style="width:90px">Art.-Nr.</th><th>Artikel</th><th style="width:110px">Menge</th></tr>${r.map(x=>`<tr><td>${esc(x.no)}</td><td>${esc(x.name)}</td><td class="n">${fmtN(x.qty)} ${esc(x.unit)}</td></tr>`).join("")}</table>`:"<div class='sub'>Keine Artikel hinterlegt.</div>"}</div>`}).join("")}</section>`}).join("");
+  return `<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Ausstattungslisten</title><style>${css}</style></head><body>${blds}<footer>${esc(st.company)} · Stand ${dDE(today())}</footer></body></html>`;
+}
+async function downloadFile(filename,content,type){
+  let dl=null; try{dl=await window.claude?.use?.("downloads")}catch{}
+  if(dl){try{await dl.save({filename,data:new Blob([content],{type})});return true}catch(e){return e&&e.code==="cancelled"}}
+  if(!window.claude){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([content],{type}));a.download=filename;document.body.appendChild(a);a.click();a.remove();return true}
+  return false;
+}
+
 /* ---------- Verwaltung: Stammdaten ---------- */
-const STAMM=[["objekte","Kunden & Objekte"],["materialien","Materialien"],["lieferanten","Lieferanten"],["mitarbeiter","Mitarbeiter"],["qr","QR-Codes"],["einstellungen","Einstellungen"]];
+const STAMM=[["objekte","Kunden & Objekte"],["listen","Bereichslisten"],["materialien","Materialien"],["lieferanten","Lieferanten"],["mitarbeiter","Mitarbeiter"],["qr","QR-Codes"],["einstellungen","Einstellungen"]];
 function vStamm(m){
   const sub=`<div class="checks">${STAMM.map(([k,l])=>`<button class="btn sm ${UI.stamm===k?"primary":""}" data-st="${k}">${l}</button>`).join("")}</div>`;
   let body="";
@@ -504,7 +541,7 @@ function vStamm(m){
     body=`<div class="row between"><h2>Kunden & Objekte</h2><button class="btn primary" id="nc">Kunde anlegen</button></div>`+
     (list("customers").sort(byName).map(c=>`<div class="card"><div class="row between"><div><h3>${esc(c.name)}</h3><div class="small muted">${esc(c.contact||"")}</div></div><div class="row"><button class="btn sm" data-ec="${esc(c.id)}">Bearbeiten</button><button class="btn sm" data-nb="${esc(c.id)}">Gebäude anlegen</button></div></div>
       ${list("buildings").filter(b=>b.customerId===c.id).sort(byName).map(b=>`<div class="tree-b"><div class="row between"><div><b>${esc(b.name)}</b> <span class="small muted">${esc(b.address||"")}</span></div><div class="row"><button class="btn sm" data-eb="${esc(b.id)}">Bearbeiten</button><button class="btn sm" data-na="${esc(b.id)}">Bereich anlegen</button></div></div>
-        ${list("areas").filter(a=>a.buildingId===b.id).sort(byName).map(a=>`<div class="tree-a"><div><b>${esc(a.name)}</b> <span class="small muted">${(a.items||[]).length} Materialien</span></div><button class="btn sm" data-ea="${esc(a.id)}">Bearbeiten</button></div>`).join("")||'<div class="small muted">Noch keine Bereiche.</div>'}</div>`).join("")||'<div class="small muted">Noch keine Gebäude.</div>'}</div>`).join("")||'<div class="empty">Noch keine Kunden angelegt.</div>');
+        ${list("areas").filter(a=>a.buildingId===b.id).sort(byName).map(a=>`<div class="tree-a"><div><b>${esc(a.name)}</b> <span class="small muted">${(a.items||[]).length} Artikel in der Ausstattungsliste</span></div><button class="btn sm" data-ea="${esc(a.id)}">Bearbeiten</button></div>`).join("")||'<div class="small muted">Noch keine Bereiche.</div>'}</div>`).join("")||'<div class="small muted">Noch keine Gebäude.</div>'}</div>`).join("")||'<div class="empty">Noch keine Kunden angelegt.</div>');
   } else if(UI.stamm==="materialien"){
     const ms=list("materials").sort(byName);
     body=`<div class="row between"><h2>Materialien (${ms.length})</h2><button class="btn primary" id="nm">Material anlegen</button></div>
@@ -517,11 +554,18 @@ function vStamm(m){
     (list("employees").sort(byName).map(e=>`<div class="tree-a"><div><b>${esc(e.name)}</b> <span class="small muted">${esc(e.phone||"")}</span></div><button class="btn sm" data-ee="${esc(e.id)}">Bearbeiten</button></div>`).join("")||'<div class="empty">Noch keine Mitarbeiter.</div>');
   } else if(UI.stamm==="qr"){
     const url=settings().appUrl;
-    body=`<h2>QR-Codes für die Bereiche</h2><p class="small muted">Ausdrucken und im jeweiligen Bereich aufhängen. Der Code öffnet die Meldung für genau diesen Bereich.${url?"":" Bitte zuerst unter Einstellungen die Adresse der App eintragen."}</p>
-    <div class="qrs" id="qrs">${list("areas").sort((a,b)=>areaPath(a).localeCompare(areaPath(b))||byName(a,b)).map(a=>`<div class="qr"><div data-qr="${esc(a.id)}"></div><b>${esc(a.name)}</b><span class="small">${esc(areaPath(a))}</span></div>`).join("")}</div>`;
+    body=`<h2>QR-Codes für die Vorratslager</h2><p class="small muted">Ausdrucken und im jeweiligen Vorratslager aufhängen. Der Code öffnet die Bestandsmeldung für genau dieses Lager.${url?"":" Bitte zuerst unter Einstellungen die Adresse der App eintragen."}</p>
+    <div class="qrs" id="qrs">${list("buildings").sort(byName).map(b=>`<div class="qr"><div data-qr="${esc(b.id)}"></div><b>Vorratslager ${esc(b.name)}</b><span class="small">${esc(S.customers[b.customerId]?.name||"")}</span></div>`).join("")}</div>`;
+  } else if(UI.stamm==="listen"){
+    const bs=list("buildings").sort(byName);
+    body=`<div class="row between"><h2>Ausstattungslisten der Bereiche</h2><button class="btn primary" id="dlAll">Alle als Druckdatei herunterladen</button></div>
+    <p class="small muted">Welche Artikel in welcher Menge (Einzelstück) in jeden Bereich gehören, z.B. für neue Mitarbeiter oder Vertretungen. Die Liste pflegst du unter „Kunden & Objekte“ beim jeweiligen Bereich. Die Druckdatei öffnest du im Browser und druckst sie von dort.</p>
+    ${bs.map(b=>{const as=list("areas").filter(a=>a.buildingId===b.id).sort(byName);return `<div class="card"><div class="row between"><div><h3>${esc(b.name)}</h3><span class="small muted">${esc(S.customers[b.customerId]?.name||"")}</span></div><button class="btn sm" data-dlb="${esc(b.id)}">Druckdatei</button></div>
+      ${as.map(a=>{const r=areaListRows(a);return `<div><div class="row between"><b>${esc(a.name)}</b><button class="btn sm" data-ea="${esc(a.id)}">Bearbeiten</button></div>${r.length?`<div class="tbl" style="margin-top:6px"><table><tr><th>Art.-Nr.</th><th>Artikel</th><th class="num">Menge</th></tr>${r.map(x=>`<tr><td>${esc(x.no)}</td><td>${esc(x.name)}</td><td class="num">${fmtN(x.qty)} ${esc(x.unit)}</td></tr>`).join("")}</table></div>`:'<div class="small muted">Noch keine Artikel hinterlegt.</div>'}</div>`}).join("")||'<div class="small muted">Noch keine Bereiche.</div>'}</div>`}).join("")||'<div class="empty">Noch keine Gebäude angelegt.</div>'}`;
   } else {
     const st=settings();
     body=`<h2>Einstellungen</h2><div class="card"><label class="f"><span>Firmenname</span><input type="text" id="se_c" value="${esc(st.company)}"></label>
+    <label class="f"><span>Hauptanlieferadresse für Bestellungen</span><textarea id="se_d" rows="3">${esc(st.deliveryAddress||"")}</textarea></label>
     <label class="f"><span>Grußformel in Bestellmails</span><input type="text" id="se_s" value="${esc(st.signature)}"></label>
     <label class="f"><span>Adresse der App (für QR-Codes)</span><input type="text" id="se_u" value="${esc(st.appUrl)}" placeholder="https://…"></label>
     <div class="row"><button class="btn primary" id="se_save">Speichern</button></div></div>
@@ -542,14 +586,16 @@ function vStamm(m){
   on("[data-es]",b=>editSimple("suppliers",S.suppliers[b.dataset.es]));
   const ne=$("#ne"); if(ne)ne.onclick=()=>editSimple("employees",null);
   on("[data-ee]",b=>editSimple("employees",S.employees[b.dataset.ee]));
-  if(UI.stamm==="qr"){const url=settings().appUrl.replace(/#.*$/,"");m.querySelectorAll("[data-qr]").forEach(el=>{if(window.QRCode&&url){new QRCode(el,{text:url+"#bereich-"+el.dataset.qr,width:150,height:150,correctLevel:QRCode.CorrectLevel.M})}else el.textContent=url?"QR-Bibliothek nicht geladen":"Adresse fehlt"})}
-  const ss=$("#se_save"); if(ss)ss.onclick=()=>{save("settings",{id:"app",company:$("#se_c").value,signature:$("#se_s").value,appUrl:$("#se_u").value.trim()});toast("Gespeichert")};
+  if(UI.stamm==="qr"){const url=settings().appUrl.replace(/#.*$/,"");m.querySelectorAll("[data-qr]").forEach(el=>{if(window.QRCode&&url){new QRCode(el,{text:url+"#lager-"+el.dataset.qr,width:150,height:150,correctLevel:QRCode.CorrectLevel.M})}else el.textContent=url?"QR-Bibliothek nicht geladen":"Adresse fehlt"})}
+  const dla=$("#dlAll"); if(dla)dla.onclick=async()=>{if(!await downloadFile("Ausstattungslisten.html",areaListsHtml(list("buildings").sort(byName).map(b=>b.id)),"text/html"))toast("Download ist hier nicht möglich")};
+  on("[data-dlb]",async b=>{if(!await downloadFile("Ausstattung_"+(S.buildings[b.dataset.dlb]?.name||"Gebaeude").replace(/[^A-Za-z0-9äöüÄÖÜß_-]+/g,"_")+".html",areaListsHtml([b.dataset.dlb]),"text/html"))toast("Download ist hier nicht möglich")});
+  const ss=$("#se_save"); if(ss)ss.onclick=()=>{save("settings",{id:"app",deliveryAddress:$("#se_d").value.trim(),company:$("#se_c").value,signature:$("#se_s").value,appUrl:$("#se_u").value.trim()});toast("Gespeichert")};
   const rs=$("#reset"); if(rs)rs.onclick=()=>confirmBtn(rs,()=>{try{localStorage.removeItem("mr-proto-v1")}catch{}loadLocal();render();toast("Zurückgesetzt")},"Wirklich alles zurücksetzen?");
 }
 const FIELDS={
   customers:[["name","Name","text"],["contact","Ansprechpartner / Kontakt","text"],["note","Notiz","text"]],
   buildings:[["name","Name","text"],["customerId","Kunde","customer"],["address","Lieferadresse","text"],["storageNote","Wo ist das Vorratslager?","text"]],
-  materials:[["name","Bezeichnung","text"],["articleNo","Artikelnummer","text"],["unit","Einheit (z.B. Pack, Kart, Kan)","text"],["supplierId","Lieferant","supplier"],["price","Preis netto (EUR)","number"]],
+  materials:[["name","Bezeichnung","text"],["articleNo","Artikelnummer","text"],["unit","Verpackungseinheit (z.B. Pack, Kart, Kan)","text"],["perPack","Inhalt je Verpackungseinheit (z.B. 24)","number"],["pieceUnit","Einzeleinheit (z.B. Rolle, Flasche)","text"],["supplierId","Lieferant","supplier"],["price","Preis netto je Verpackungseinheit (EUR)","number"]],
   suppliers:[["name","Name","text"],["email","E-Mail für Bestellungen","email"],["phone","Telefon","text"],["note","Notiz","text"]],
   employees:[["name","Name","text"],["phone","Telefon","text"]]
 };
@@ -568,11 +614,11 @@ function editSimple(col,obj,defs){
 function editArea(a,buildingId){
   const x=a?JSON.parse(JSON.stringify(a)):{id:uid("a"),buildingId,name:"",items:[]};
   const mats=list("materials").sort(byName);
-  const rowsHtml=()=>x.items.map((it,i)=>`<div class="row" style="flex-wrap:nowrap"><select data-im="${i}" style="flex:1;min-width:0">${mats.map(m=>`<option value="${esc(m.id)}" ${m.id===it.materialId?"selected":""}>${esc(m.name)}</option>`).join("")}</select><input class="n" type="number" min="0" data-is="${i}" value="${it.soll}" aria-label="Sollbestand"><button type="button" class="btn sm" data-ix="${i}" aria-label="entfernen">✕</button></div>`).join("");
+  const rowsHtml=()=>x.items.map((it,i)=>`<div class="row" style="flex-wrap:nowrap"><select data-im="${i}" style="flex:1;min-width:0">${mats.map(m=>`<option value="${esc(m.id)}" ${m.id===it.materialId?"selected":""}>${esc(m.name)}</option>`).join("")}</select><input class="n" type="number" min="0" data-is="${i}" value="${it.soll}" aria-label="Menge in Stück"><button type="button" class="btn sm" data-ix="${i}" aria-label="entfernen">✕</button></div>`).join("");
   openDlg(`<h2>Bereich ${a?"bearbeiten":"anlegen"}</h2>
     <label class="f"><span>Name</span><input type="text" id="ar_n" value="${esc(x.name)}" placeholder="z.B. Sanitär EG"></label>
     <label class="f"><span>Gebäude</span><select id="ar_b">${list("buildings").sort(byName).map(b=>`<option value="${esc(b.id)}" ${b.id===x.buildingId?"selected":""}>${esc((S.customers[b.customerId]?.name||"")+" · "+b.name)}</option>`).join("")}</select></label>
-    <div class="label">Materialien und Sollbestand im Bereich</div><div id="arItems" style="display:flex;flex-direction:column;gap:6px"></div>
+    <div class="label">Ausstattung des Bereichs (Menge in Einzelstück, z.B. 8 Rollen)</div><div id="arItems" style="display:flex;flex-direction:column;gap:6px"></div>
     <div class="row"><button type="button" class="btn sm" id="arAdd">Material hinzufügen</button></div>`,
     async()=>{x.name=$("#ar_n").value.trim();x.buildingId=$("#ar_b").value;if(!x.name){toast("Bitte einen Namen eintragen");return false}await save("areas",x)},
     null, a?()=>{list("tasks").filter(t=>t.areaId===a.id).forEach(t=>del("tasks",t.id));del("areas",a.id)}:null);

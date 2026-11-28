@@ -7,24 +7,26 @@ Eine einzige HTML-Datei (`index.html`), die auf dem Handy wie eine App funktioni
 **Mitarbeiter-App**
 - Tagesaufgaben laut Einsatzplan mit *Starten* / *Beenden* (Zeitstempel = Arbeitszeitnachweis)
 - Einsatz ohne Plan starten (Vertretung, Sonderreinigung)
-- Restbestand je Bereich melden (Bereich wählen oder QR-Code scannen); die App zeigt danach, was aus dem Lager aufzufüllen ist
+- Vorratslager eines Gebäudes zählen (Lager wählen oder QR-Code am Lager scannen), Mengen in Verpackungseinheiten
 
 **Verwaltung**
-- Übersicht: Bestellvorschläge, Artikel unter Mindestbestand, heutige Aufgaben, letzte Meldungen
-- Bestellungen: automatisch erzeugte Vorschläge je Lieferant und Gebäude, Mengen anpassen, Mail ansehen/kopieren, freigeben, Wareneingang buchen
-- Lager: Bestand, Mindest- und Zielbestand je Gebäude
+- Übersicht: Bestellvorschläge, Artikel unter Mindestbestand, heutige Aufgaben, letzte Zählungen
+- Bestellungen: ein Vorschlag je Lieferant, Mengen pro Artikel über alle Gebäude aufsummiert, Lieferung an die Hauptanlieferadresse; Mail ansehen/kopieren, freigeben, Wareneingang auf die Gebäudelager verteilen
+- Lager: Bestand, Mindest- und Zielbestand je Gebäude (Verpackungseinheiten)
 - Einsatzplan: Wochenansicht, Aufgaben mit Wochentagen und Mitarbeitern
 - Arbeitszeiten: Monatsübersicht je Mitarbeiter, Korrektur/Nachtrag, CSV-Export
 - Auswertung: Materialverbrauch (bewertet) und Arbeitszeit je Kunde
-- Stammdaten: Kunden, Gebäude, Bereiche (mit Sollbeständen), Materialien, Lieferanten, Mitarbeiter, QR-Codes
+- Stammdaten: Kunden, Gebäude, Bereiche, Materialien (inkl. Inhalt je Verpackungseinheit), Lieferanten, Mitarbeiter, QR-Codes je Lager
+- Bereichslisten: Ausstattung je Bereich mit Artikelnummer und Einzelmenge (z.B. 8 Rollen), als Druckdatei
 
 ## Bestandslogik
 
-1. Jeder Bereich hat je Material einen **Sollbestand**.
-2. Der Mitarbeiter meldet den **Restbestand**. Auffüllmenge = Soll − Rest.
-3. Die Auffüllmenge wird vom **Lagerbestand des Gebäudes** abgezogen.
-4. Fällt der Lagerbestand unter den **Mindestbestand**, entsteht ein **Bestellvorschlag** (Menge bis zum Zielbestand), gebündelt je Lieferant und Gebäude.
-5. Nach Freigabe wird die Mail verschickt; beim Wareneingang wird der Bestand erhöht.
+1. Gemeldet wird nur der Bestand im **Vorratslager** eines Gebäudes, in **Verpackungseinheiten** (so wie bestellt wird).
+2. Die Zählung überschreibt den Lagerbestand. Verbrauch = Differenz zur vorherigen Zählung (Wareneingänge werden separat gebucht).
+3. Fällt der Bestand unter den **Mindestbestand**, wird die Menge bis zum **Zielbestand** im Bestellvorschlag des Lieferanten vorgemerkt.
+4. Je Lieferant gibt es einen Vorschlag; die Mengen aller Gebäude werden pro Artikel aufsummiert, Lieferung an eine **Hauptanlieferadresse**.
+5. Nach Freigabe wird die Mail verschickt; beim Wareneingang werden die Mengen auf die Gebäudelager verteilt.
+6. Die **Ausstattung der Bereiche** (Einzelstück) ist reine Information für Mitarbeiter und beeinflusst den Bestand nicht.
 
 ## Aufbau
 
