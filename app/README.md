@@ -13,7 +13,7 @@ Eine einzige HTML-Datei (`index.html`), die auf dem Handy wie eine App funktioni
 - Übersicht: Bestellvorschläge, Artikel unter Mindestbestand, heutige Aufgaben, letzte Zählungen
 - Bestellungen: ein Vorschlag je Lieferant, Mengen pro Artikel über alle Gebäude aufsummiert, Lieferung an die Hauptanlieferadresse; Mail ansehen/kopieren, freigeben, Wareneingang auf die Gebäudelager verteilen
 - Lager: Bestand, Mindest- und Zielbestand je Gebäude (Verpackungseinheiten)
-- Einsatzplan: Wochenansicht und Liste aller Aufgaben; Rhythmus wöchentlich, 14-täglich, monatlich (Tag des Monats oder z.B. 1. Mittwoch) oder einmalig
+- Einsatzplan: Wochenansicht und Liste aller Aufgaben, Filter nach Kunde/Objekt, Farbe je Kunde/Objekt; Rhythmus wöchentlich, 14-täglich, monatlich (Tag des Monats oder z.B. 1. Mittwoch) oder einmalig
 - Arbeitszeiten: Monatsübersicht je Mitarbeiter, Korrektur/Nachtrag, CSV-Export
 - Auswertung: Materialverbrauch (bewertet) und Arbeitszeit je Kunde
 - Stammdaten: Kunden, Gebäude, Bereiche, Materialien (inkl. Inhalt je Verpackungseinheit), Lieferanten, Mitarbeiter, QR-Codes je Lager

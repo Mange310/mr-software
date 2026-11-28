@@ -89,6 +89,8 @@ dialog::backdrop{background:rgba(5,15,20,.5)}
 .note{background:var(--leaf-soft);border-radius:var(--r);padding:10px 14px;font-size:.88rem}
 .week td{min-width:84px;font-size:.8rem;vertical-align:top} .week td:first-child{min-width:170px} .week td.today{background:var(--leaf-soft)}
 .pt{display:block;width:100%;text-align:left;border:1px solid var(--line);background:var(--surface);border-radius:6px;padding:4px 6px;margin-bottom:4px;cursor:pointer;font-size:.78rem;line-height:1.25}
+.sw{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px}
+.swb{width:26px;height:26px;border-radius:6px;border:2px solid var(--surface);outline:1px solid var(--line);cursor:pointer;padding:0}
 .pt span{display:block;color:var(--muted);font-size:.72rem}
 .pt.done{border-color:var(--leaf);background:var(--leaf-soft)}
 input[type=number]{-moz-appearance:textfield}input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
@@ -119,7 +121,7 @@ const SEED = __SEED__;
 const COLS=["customers","buildings","areas","suppliers","materials","employees","tasks","stock","reports","timelogs","orders","settings"];
 const S={}; COLS.forEach(c=>S[c]={});
 let mode="local", db=null, userApi=null, isAdmin=true, loaded=false;
-const UI={view:null, adminTab:"start", empTab:"heute", stamm:"objekte", building:null, areaSel:null, week:0, month:null, empFilter:"", lastReport:null};
+const UI={planFilter:(()=>{try{return localStorage.getItem("mr-planfilter")||""}catch{return""}})(),view:null, adminTab:"start", empTab:"heute", stamm:"objekte", building:null, areaSel:null, week:0, month:null, empFilter:"", lastReport:null};
 
 /* ---------- Hilfsfunktionen ---------- */
 const $=s=>document.querySelector(s);
@@ -436,18 +438,27 @@ function vStock(m){
 
 /* ---------- Verwaltung: Einsatzplan ---------- */
 function weekStart(off){const d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()-(wd(d)-1)+off*7);return d}
+const PALETTE=["#1D506B","#5FA82E","#C2410C","#7C3AED","#0E7490","#B91C1C","#A16207","#BE185D","#15803D","#4338CA"];
+function custColor(cid){const c=S.customers[cid];if(c?.color)return c.color;const ids=list("customers").sort(byName).map(x=>x.id);return PALETTE[Math.max(0,ids.indexOf(cid))%PALETTE.length]}
+function bldColor(bid){const b=S.buildings[bid];return b?.color||custColor(b?.customerId)}
+const areaColor=a=>bldColor(a?.buildingId);
+const swatch=c=>`<span class="sw" style="background:${/^#[0-9a-fA-F]{6}$/.test(c)?c:"#888888"}"></span>`;
+function planFilterOk(a){const f=UI.planFilter||"";if(!f)return true;const b=S.buildings[a?.buildingId];return f==="c:"+b?.customerId||f==="b:"+b?.id}
 function vPlan(m){
   const ws=weekStart(UI.week); const days=[1,2,3,4,5,6,7].map(i=>{const d=new Date(ws);d.setDate(ws.getDate()+i-1);return d});
-  const tasks=list("tasks"); const areasWithTasks=[...new Set(tasks.filter(t=>days.some(d=>occursOn(t,d))).map(t=>t.areaId))].map(id=>S.areas[id]).filter(Boolean).sort((a,b)=>areaPath(a).localeCompare(areaPath(b))||byName(a,b));
+  const tasks=list("tasks").filter(t=>planFilterOk(S.areas[t.areaId])); const areasWithTasks=[...new Set(tasks.filter(t=>days.some(d=>occursOn(t,d))).map(t=>t.areaId))].map(id=>S.areas[id]).filter(Boolean).sort((a,b)=>areaPath(a).localeCompare(areaPath(b))||byName(a,b));
   const ini=id=>esc((S.employees[id]?.name||"?").split(" ").map(w=>w[0]).join("").slice(0,2));
   m.innerHTML=`<div class="row between"><h2>Einsatzplan</h2><button class="btn primary" id="newT">Aufgabe anlegen</button></div>
+  <div class="row"><label class="small muted" for="pf">Anzeigen:</label><select id="pf" style="width:auto;max-width:100%"><option value="">Alle Kunden und Objekte</option>${list("customers").sort(byName).map(c=>`<option value="c:${esc(c.id)}" ${UI.planFilter==="c:"+c.id?"selected":""}>${esc(c.name)} (alle Objekte)</option>${list("buildings").filter(b=>b.customerId===c.id).sort(byName).map(b=>`<option value="b:${esc(b.id)}" ${UI.planFilter==="b:"+b.id?"selected":""}>   ${esc(c.name)} · ${esc(b.name)}</option>`).join("")}`).join("")}</select>
+  <span class="row small">${list("buildings").filter(b=>planFilterOk({buildingId:b.id})).sort((x,y)=>(S.customers[x.customerId]?.name||"").localeCompare(S.customers[y.customerId]?.name||"")||byName(x,y)).map(b=>`<span>${swatch(bldColor(b.id))} ${esc(b.name)}</span>`).join("")}</span></div>
   <div class="row"><button class="btn sm" id="pw">← Woche</button><b>KW ${kw(ws)} · ${dDE(dayKey(days[0]))} – ${dDE(dayKey(days[6]))}</b><button class="btn sm" id="nw">Woche →</button>${UI.week?'<button class="btn sm" id="tw">Heute</button>':""}</div>
   <div class="tbl"><table class="week"><tr><th>Kunde · Objekt · Bereich</th>${days.map(d=>`<th>${WD[wd(d)]} ${d.getDate()}.${d.getMonth()+1}.</th>`).join("")}</tr>
-  ${areasWithTasks.map(a=>`<tr><td><div class="small muted">${esc(areaPath(a))}</div><b>${esc(a.name)}</b></td>${days.map(d=>{const k=dayKey(d);const ts=tasks.filter(t=>t.areaId===a.id&&occursOn(t,d));
-    return `<td class="${k===today()?"today":""}">${ts.map(t=>{const logs=list("timelogs").filter(l=>l.taskId===t.id&&l.date===k);const done=logs.some(l=>l.end);return `<button class="pt ${done?"done":""}" data-t="${esc(t.id)}">${done?"✓ ":""}${esc(t.title)}<span>${(t.employeeIds||[]).map(ini).join(", ")||"alle"}</span></button>`}).join("")}</td>`}).join("")}</tr>`).join("")||`<tr><td colspan="8" class="muted">In dieser Woche ist nichts geplant.</td></tr>`}</table></div>
+  ${areasWithTasks.map(a=>`<tr><td style="border-left:5px solid ${areaColor(a)}"><div class="small muted">${esc(areaPath(a))}</div><b>${esc(a.name)}</b></td>${days.map(d=>{const k=dayKey(d);const ts=tasks.filter(t=>t.areaId===a.id&&occursOn(t,d));
+    return `<td class="${k===today()?"today":""}">${ts.map(t=>{const logs=list("timelogs").filter(l=>l.taskId===t.id&&l.date===k);const done=logs.some(l=>l.end);return `<button class="pt ${done?"done":""}" style="border-left:4px solid ${areaColor(S.areas[t.areaId])}" data-t="${esc(t.id)}">${done?"✓ ":""}${esc(t.title)}<span>${(t.employeeIds||[]).map(ini).join(", ")||"alle"}</span></button>`}).join("")}</td>`}).join("")}</tr>`).join("")||`<tr><td colspan="8" class="muted">In dieser Woche ist nichts geplant.</td></tr>`}</table></div>
   <p class="small muted">✓ = vom Mitarbeiter als erledigt bestätigt. Aufgabe anklicken zum Bearbeiten.</p>
-  <div class="card"><h3>Alle Aufgaben</h3>${tasks.length?`<div class="tbl"><table><tr><th>Kunde · Objekt · Bereich</th><th>Aufgabe</th><th>Rhythmus</th><th>Mitarbeiter</th><th></th></tr>${tasks.slice().sort((x,y)=>(x.freq==="once")-(y.freq==="once")||areaPath(S.areas[x.areaId]).localeCompare(areaPath(S.areas[y.areaId]))||byName(S.areas[x.areaId]||{},S.areas[y.areaId]||{})).filter(t=>t.freq!=="once"||t.date>=today()).map(t=>{const a=S.areas[t.areaId];return `<tr><td><div class="small muted">${esc(areaPath(a))}</div>${esc(a?.name)}</td><td>${esc(t.title)}</td><td><span class="chip info">${esc(FREQ[t.freq||"weekly"])}</span><div class="small muted">${esc(rhythmText(t))}</div></td><td class="small">${(t.employeeIds||[]).map(id=>esc(S.employees[id]?.name||"?")).join(", ")||"alle"}</td><td><button class="btn sm" data-t="${esc(t.id)}">Bearbeiten</button></td></tr>`}).join("")}</table></div>`:'<div class="empty">Noch keine Aufgaben. Mit „Aufgabe anlegen“ legst du die erste an.</div>'}<p class="small muted">Vergangene einmalige Aufgaben werden ausgeblendet, ihre Zeiten bleiben unter Arbeitszeiten erhalten.</p></div>`;
+  <div class="card"><h3>Alle Aufgaben</h3>${tasks.length?`<div class="tbl"><table><tr><th>Kunde · Objekt · Bereich</th><th>Aufgabe</th><th>Rhythmus</th><th>Mitarbeiter</th><th></th></tr>${tasks.slice().sort((x,y)=>(x.freq==="once")-(y.freq==="once")||areaPath(S.areas[x.areaId]).localeCompare(areaPath(S.areas[y.areaId]))||byName(S.areas[x.areaId]||{},S.areas[y.areaId]||{})).filter(t=>t.freq!=="once"||t.date>=today()).map(t=>{const a=S.areas[t.areaId];return `<tr><td style="border-left:5px solid ${areaColor(a)}"><div class="small muted">${esc(areaPath(a))}</div>${esc(a?.name)}</td><td>${esc(t.title)}</td><td><span class="chip info">${esc(FREQ[t.freq||"weekly"])}</span><div class="small muted">${esc(rhythmText(t))}</div></td><td class="small">${(t.employeeIds||[]).map(id=>esc(S.employees[id]?.name||"?")).join(", ")||"alle"}</td><td><button class="btn sm" data-t="${esc(t.id)}">Bearbeiten</button></td></tr>`}).join("")}</table></div>`:'<div class="empty">Noch keine Aufgaben. Mit „Aufgabe anlegen“ legst du die erste an.</div>'}<p class="small muted">Vergangene einmalige Aufgaben werden ausgeblendet, ihre Zeiten bleiben unter Arbeitszeiten erhalten.</p></div>`;
   $("#pw").onclick=()=>{UI.week--;render()}; $("#nw").onclick=()=>{UI.week++;render()}; const tw=$("#tw"); if(tw)tw.onclick=()=>{UI.week=0;render()};
+  $("#pf").onchange=e=>{UI.planFilter=e.target.value;ls.set("mr-planfilter",UI.planFilter);render()};
   $("#newT").onclick=()=>editTask(null); m.querySelectorAll("[data-t]").forEach(b=>b.onclick=()=>editTask(S.tasks[b.dataset.t]));
 }
 function kw(d){const t=new Date(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate()));const n=t.getUTCDay()||7;t.setUTCDate(t.getUTCDate()+4-n);const y=new Date(Date.UTC(t.getUTCFullYear(),0,1));return Math.ceil(((t-y)/864e5+1)/7)}
@@ -591,8 +602,8 @@ function vStamm(m){
   let body="";
   if(UI.stamm==="objekte"){
     body=`<div class="row between"><h2>Kunden & Objekte</h2><button class="btn primary" id="nc">Kunde anlegen</button></div>`+
-    (list("customers").sort(byName).map(c=>`<div class="card"><div class="row between"><div><h3>${esc(c.name)}</h3><div class="small muted">${esc(c.contact||"")}</div></div><div class="row"><button class="btn sm" data-ec="${esc(c.id)}">Bearbeiten</button><button class="btn sm" data-nb="${esc(c.id)}">Gebäude anlegen</button></div></div>
-      ${list("buildings").filter(b=>b.customerId===c.id).sort(byName).map(b=>`<div class="tree-b"><div class="row between"><div><b>${esc(b.name)}</b> <span class="small muted">${esc(b.address||"")}</span></div><div class="row"><button class="btn sm" data-eb="${esc(b.id)}">Bearbeiten</button><button class="btn sm" data-na="${esc(b.id)}">Bereich anlegen</button></div></div>
+    (list("customers").sort(byName).map(c=>`<div class="card"><div class="row between"><div><h3>${swatch(custColor(c.id))} ${esc(c.name)}</h3><div class="small muted">${esc(c.contact||"")}</div></div><div class="row"><button class="btn sm" data-ec="${esc(c.id)}">Bearbeiten</button><button class="btn sm" data-nb="${esc(c.id)}">Gebäude anlegen</button></div></div>
+      ${list("buildings").filter(b=>b.customerId===c.id).sort(byName).map(b=>`<div class="tree-b"><div class="row between"><div>${swatch(bldColor(b.id))} <b>${esc(b.name)}</b> <span class="small muted">${esc(b.address||"")}</span></div><div class="row"><button class="btn sm" data-eb="${esc(b.id)}">Bearbeiten</button><button class="btn sm" data-na="${esc(b.id)}">Bereich anlegen</button></div></div>
         ${list("areas").filter(a=>a.buildingId===b.id).sort(byName).map(a=>`<div class="tree-a"><div><b>${esc(a.name)}</b> <span class="small muted">${(a.items||[]).length} Artikel in der Ausstattungsliste</span></div><button class="btn sm" data-ea="${esc(a.id)}">Bearbeiten</button></div>`).join("")||'<div class="small muted">Noch keine Bereiche.</div>'}</div>`).join("")||'<div class="small muted">Noch keine Gebäude.</div>'}</div>`).join("")||'<div class="empty">Noch keine Kunden angelegt.</div>');
   } else if(UI.stamm==="materialien"){
     const ms=list("materials").sort(byName);
@@ -645,8 +656,8 @@ function vStamm(m){
   const rs=$("#reset"); if(rs)rs.onclick=()=>confirmBtn(rs,()=>{try{localStorage.removeItem("mr-proto-v1")}catch{}loadLocal();render();toast("Zurückgesetzt")},"Wirklich alles zurücksetzen?");
 }
 const FIELDS={
-  customers:[["name","Name","text"],["contact","Ansprechpartner / Kontakt","text"],["note","Notiz","text"]],
-  buildings:[["name","Name","text"],["customerId","Kunde","customer"],["address","Lieferadresse","text"],["storageNote","Wo ist das Vorratslager?","text"]],
+  customers:[["name","Name","text"],["contact","Ansprechpartner / Kontakt","text"],["note","Notiz","text"],["color","Farbe im Einsatzplan","color"]],
+  buildings:[["name","Name","text"],["customerId","Kunde","customer"],["address","Lieferadresse","text"],["storageNote","Wo ist das Vorratslager?","text"],["color","Farbe im Einsatzplan (oder „Wie Kunde“)","color"]],
   materials:[["name","Bezeichnung","text"],["articleNo","Artikelnummer","text"],["unit","Verpackungseinheit (z.B. Pack, Kart, Kan)","text"],["perPack","Inhalt je Verpackungseinheit (z.B. 24)","number"],["pieceUnit","Einzeleinheit (z.B. Rolle, Flasche)","text"],["supplierId","Lieferant","supplier"],["price","Preis netto je Verpackungseinheit (EUR)","number"]],
   suppliers:[["name","Name","text"],["email","E-Mail für Bestellungen","email"],["phone","Telefon","text"],["note","Notiz","text"]],
   employees:[["name","Name","text"],["phone","Telefon","text"]]
@@ -656,12 +667,14 @@ function editSimple(col,obj,defs){
   const x=obj||Object.assign({id:uid(col[0])},defs||{});
   const f=FIELDS[col].map(([k,l,t])=>{
     if(t==="customer")return `<label class="f"><span>${l}</span><select id="f_${k}">${list("customers").sort(byName).map(c=>`<option value="${esc(c.id)}" ${c.id===x[k]?"selected":""}>${esc(c.name)}</option>`).join("")}</select></label>`;
+    if(t==="color"){const cur=x[k]||(col==="customers"?custColor(x.id):"");return `<div class="f"><span class="label">${l}</span><div class="row"><input type="color" id="f_${k}" value="${esc(cur||bldColor(x.id)||"#1D506B")}" style="width:56px;height:40px;padding:2px" data-set="${cur?1:""}"><span class="checks">${PALETTE.map(c=>`<button type="button" class="swb" data-c="${c}" style="background:${c}" aria-label="Farbe ${c}"></button>`).join("")}</span>${col==="buildings"?`<button type="button" class="btn sm" id="f_${k}_clr">Wie Kunde</button>`:""}</div></div>`}
     if(t==="supplier")return `<label class="f"><span>${l}</span><select id="f_${k}">${list("suppliers").sort(byName).map(c=>`<option value="${esc(c.id)}" ${c.id===x[k]?"selected":""}>${esc(c.name)}</option>`).join("")}</select></label>`;
     return `<label class="f"><span>${l}</span><input type="${t==="number"?"number":t}" ${t==="number"?'step="0.01"':""} id="f_${k}" value="${esc(x[k]??"")}"></label>`}).join("");
   const blocked=col==="customers"?list("buildings").some(b=>b.customerId===x.id):col==="buildings"?list("areas").some(a=>a.buildingId===x.id):col==="suppliers"?list("materials").some(m=>m.supplierId===x.id):false;
   openDlg(`<h2>${TITLES[col]} ${obj?"bearbeiten":"anlegen"}</h2>${f}${obj&&blocked?'<p class="small muted">Löschen ist erst möglich, wenn nichts mehr zugeordnet ist.</p>':""}`,
-    async()=>{const o={...x};for(const [k,,t] of FIELDS[col]){const v=$("#f_"+k).value;o[k]=t==="number"?(v===""?null:num(v)):v.trim()}if(!o.name){toast("Bitte einen Namen eintragen");return false}await save(col,o)},
+    async()=>{const o={...x};for(const [k,,t] of FIELDS[col]){const v=$("#f_"+k).value;o[k]=t==="number"?(v===""?null:num(v)):t==="color"?($("#f_"+k).dataset.set?v:(x[k]||"")):v.trim()}if(!o.name){toast("Bitte einen Namen eintragen");return false}await save(col,o)},
     null, obj&&!blocked?()=>del(col,x.id):null);
+  const ci=$("#f_color"); if(ci){ci.oninput=()=>ci.dataset.set="1";document.querySelectorAll(".swb").forEach(b=>b.onclick=()=>{ci.value=b.dataset.c;ci.dataset.set="1"});const clr=$("#f_color_clr");if(clr)clr.onclick=()=>{ci.dataset.set="";ci.value=custColor(x.customerId);x.color="";toast("Objekt nutzt die Farbe des Kunden")}}
 }
 function editArea(a,buildingId){
   const x=a?JSON.parse(JSON.stringify(a)):{id:uid("a"),buildingId,name:"",items:[]};
