@@ -275,7 +275,7 @@ function vEmployee(m){
   const head=`<div class="row between"><span class="small muted">Angemeldet: <b style="color:var(--fg)">${esc(e.name)}</b></span><button class="btn sm" id="chg">Wechseln</button></div>`;
   if(UI.empTab==="heute"){
     const d=new Date(), k=today();
-    const tasks=list("tasks").filter(t=>(t.weekdays||[]).includes(wd(d))&&(!(t.employeeIds||[]).length||t.employeeIds.includes(e.id)));
+    const tasks=list("tasks").filter(t=>occursOn(t,d)&&forEmp(t,e));
     const items=tasks.map(t=>{const a=S.areas[t.areaId];const log=S.timelogs[k+"_"+t.id+"_"+e.id];const st=log?(log.end?"done":"run"):"";
       return `<div class="task ${st}"><div class="where">${esc(areaPath(a))}</div><h3>${esc(a?.name||"Bereich")} · ${esc(t.title)}</h3>
       ${st==="done"?`<div class="row"><span class="chip ok">Erledigt</span><span class="small">${hm(log.start)}–${hm(log.end)} Uhr · ${hhmm(mins(log.start,log.end))}</span></div>
@@ -286,7 +286,7 @@ function vEmployee(m){
     const freeHtml=free.map(l=>{const a=S.areas[l.areaId];return `<div class="task ${l.end?"done":"run"}"><div class="where">${esc(areaPath(a))}</div><h3>${esc(a?.name||"Bereich")} · ${esc(l.note||"Einsatz ohne Plan")}</h3>
       ${l.end?`<div class="row"><span class="chip ok">Erledigt</span><span class="small">${hm(l.start)}–${hm(l.end)} Uhr · ${hhmm(mins(l.start,l.end))}</span></div>`:`<div class="row"><span class="chip info">Läuft seit ${hm(l.start)} Uhr</span></div><button class="btn big primary" data-fend="${esc(l.id)}">Einsatz beenden</button>`}</div>`}).join("");
     let next="";
-    if(!items){for(let i=1;i<=7&&!next;i++){const nd=new Date(d);nd.setDate(d.getDate()+i);const nt=list("tasks").filter(t=>(t.weekdays||[]).includes(wd(nd))&&(!(t.employeeIds||[]).length||t.employeeIds.includes(e.id)));
+    if(!items){for(let i=1;i<=31&&!next;i++){const nd=new Date(d);nd.setDate(d.getDate()+i);const nt=list("tasks").filter(t=>occursOn(t,nd)&&forEmp(t,e));
       if(nt.length)next=`<div class="small muted">Nächster Einsatz: <b style="color:var(--fg)">${WD[wd(nd)]} ${dDE(dayKey(nd))}</b>, ${nt.map(t=>esc(S.areas[t.areaId]?.name||"")+" ("+esc(S.buildings[S.areas[t.areaId]?.buildingId]?.name||"")+")").join(", ")}</div>`}}
     m.innerHTML=`${head}<div class="card"><div class="row between"><h2>Heute, ${WD[wd(d)]} ${dDE(k)}</h2></div>
       ${items||'<div class="empty">Für heute sind dir keine Aufgaben zugeteilt.</div>'}${next}${freeHtml}
@@ -335,7 +335,7 @@ function vEmployee(m){
 /* ---------- Verwaltung: Übersicht ---------- */
 function vStart(m){
   const drafts=list("orders").filter(o=>o.status==="entwurf"); const low=list("stock").filter(s=>s.qty<s.min);
-  const k=today(); const todays=[]; list("tasks").forEach(t=>{if((t.weekdays||[]).includes(wd(new Date())))todays.push(t)});
+  const k=today(); const todays=[]; list("tasks").forEach(t=>{if(occursOn(t,new Date()))todays.push(t)});
   const logs=list("timelogs").filter(l=>l.date===k); const done=todays.filter(t=>logs.some(l=>l.taskId===t.id&&l.end)).length;
   const reps=list("reports").filter(r=>r.type!=="eingang").sort((a,b)=>b.at.localeCompare(a.at)); const wk=reps.filter(r=>Date.now()-new Date(r.at)<7*864e5).length;
   m.innerHTML=`${mode==="local"?'<div class="note">Demo-Modus: Die Daten liegen nur in diesem Browser. In der geteilten Version sehen alle dieselben Daten.</div>':""}
@@ -438,29 +438,81 @@ function vStock(m){
 function weekStart(off){const d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()-(wd(d)-1)+off*7);return d}
 function vPlan(m){
   const ws=weekStart(UI.week); const days=[1,2,3,4,5,6,7].map(i=>{const d=new Date(ws);d.setDate(ws.getDate()+i-1);return d});
-  const tasks=list("tasks"); const areasWithTasks=[...new Set(tasks.map(t=>t.areaId))].map(id=>S.areas[id]).filter(Boolean).sort((a,b)=>areaPath(a).localeCompare(areaPath(b))||byName(a,b));
+  const tasks=list("tasks"); const areasWithTasks=[...new Set(tasks.filter(t=>days.some(d=>occursOn(t,d))).map(t=>t.areaId))].map(id=>S.areas[id]).filter(Boolean).sort((a,b)=>areaPath(a).localeCompare(areaPath(b))||byName(a,b));
   const ini=id=>esc((S.employees[id]?.name||"?").split(" ").map(w=>w[0]).join("").slice(0,2));
   m.innerHTML=`<div class="row between"><h2>Einsatzplan</h2><button class="btn primary" id="newT">Aufgabe anlegen</button></div>
   <div class="row"><button class="btn sm" id="pw">← Woche</button><b>KW ${kw(ws)} · ${dDE(dayKey(days[0]))} – ${dDE(dayKey(days[6]))}</b><button class="btn sm" id="nw">Woche →</button>${UI.week?'<button class="btn sm" id="tw">Heute</button>':""}</div>
   <div class="tbl"><table class="week"><tr><th>Bereich</th>${days.map(d=>`<th>${WD[wd(d)]} ${d.getDate()}.${d.getMonth()+1}.</th>`).join("")}</tr>
-  ${areasWithTasks.map(a=>`<tr><td><b>${esc(a.name)}</b><div class="small muted">${esc(S.buildings[a.buildingId]?.name||"")}</div></td>${days.map(d=>{const k=dayKey(d);const ts=tasks.filter(t=>t.areaId===a.id&&(t.weekdays||[]).includes(wd(d)));
-    return `<td class="${k===today()?"today":""}">${ts.map(t=>{const logs=list("timelogs").filter(l=>l.taskId===t.id&&l.date===k);const done=logs.some(l=>l.end);return `<button class="pt ${done?"done":""}" data-t="${esc(t.id)}">${done?"✓ ":""}${esc(t.title)}<span>${(t.employeeIds||[]).map(ini).join(", ")||"alle"}</span></button>`}).join("")}</td>`}).join("")}</tr>`).join("")||`<tr><td colspan="8" class="muted">Noch keine Aufgaben geplant.</td></tr>`}</table></div>
-  <p class="small muted">✓ = vom Mitarbeiter als erledigt bestätigt. Aufgabe anklicken zum Bearbeiten.</p>`;
+  ${areasWithTasks.map(a=>`<tr><td><b>${esc(a.name)}</b><div class="small muted">${esc(S.buildings[a.buildingId]?.name||"")}</div></td>${days.map(d=>{const k=dayKey(d);const ts=tasks.filter(t=>t.areaId===a.id&&occursOn(t,d));
+    return `<td class="${k===today()?"today":""}">${ts.map(t=>{const logs=list("timelogs").filter(l=>l.taskId===t.id&&l.date===k);const done=logs.some(l=>l.end);return `<button class="pt ${done?"done":""}" data-t="${esc(t.id)}">${done?"✓ ":""}${esc(t.title)}<span>${(t.employeeIds||[]).map(ini).join(", ")||"alle"}</span></button>`}).join("")}</td>`}).join("")}</tr>`).join("")||`<tr><td colspan="8" class="muted">In dieser Woche ist nichts geplant.</td></tr>`}</table></div>
+  <p class="small muted">✓ = vom Mitarbeiter als erledigt bestätigt. Aufgabe anklicken zum Bearbeiten.</p>
+  <div class="card"><h3>Alle Aufgaben</h3>${tasks.length?`<div class="tbl"><table><tr><th>Bereich</th><th>Aufgabe</th><th>Rhythmus</th><th>Mitarbeiter</th><th></th></tr>${tasks.slice().sort((x,y)=>(x.freq==="once")-(y.freq==="once")||areaPath(S.areas[x.areaId]).localeCompare(areaPath(S.areas[y.areaId]))||byName(S.areas[x.areaId]||{},S.areas[y.areaId]||{})).filter(t=>t.freq!=="once"||t.date>=today()).map(t=>{const a=S.areas[t.areaId];return `<tr><td>${esc(a?.name)}<div class="small muted">${esc(S.buildings[a?.buildingId]?.name||"")}</div></td><td>${esc(t.title)}</td><td><span class="chip info">${esc(FREQ[t.freq||"weekly"])}</span><div class="small muted">${esc(rhythmText(t))}</div></td><td class="small">${(t.employeeIds||[]).map(id=>esc(S.employees[id]?.name||"?")).join(", ")||"alle"}</td><td><button class="btn sm" data-t="${esc(t.id)}">Bearbeiten</button></td></tr>`}).join("")}</table></div>`:'<div class="empty">Noch keine Aufgaben. Mit „Aufgabe anlegen“ legst du die erste an.</div>'}<p class="small muted">Vergangene einmalige Aufgaben werden ausgeblendet, ihre Zeiten bleiben unter Arbeitszeiten erhalten.</p></div>`;
   $("#pw").onclick=()=>{UI.week--;render()}; $("#nw").onclick=()=>{UI.week++;render()}; const tw=$("#tw"); if(tw)tw.onclick=()=>{UI.week=0;render()};
   $("#newT").onclick=()=>editTask(null); m.querySelectorAll("[data-t]").forEach(b=>b.onclick=()=>editTask(S.tasks[b.dataset.t]));
 }
 function kw(d){const t=new Date(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate()));const n=t.getUTCDay()||7;t.setUTCDate(t.getUTCDate()+4-n);const y=new Date(Date.UTC(t.getUTCFullYear(),0,1));return Math.ceil(((t-y)/864e5+1)/7)}
 function areaOptions(sel){return list("buildings").sort(byName).map(b=>`<optgroup label="${esc((S.customers[b.customerId]?.name||"")+" · "+b.name)}">${list("areas").filter(a=>a.buildingId===b.id).sort(byName).map(a=>`<option value="${esc(a.id)}" ${a.id===sel?"selected":""}>${esc(a.name)}</option>`).join("")}</optgroup>`).join("")}
+/* ---------- Rhythmus von Aufgaben ---------- */
+const FREQ={weekly:"wöchentlich",biweekly:"14-täglich",monthly:"monatlich",once:"einmalig"};
+const NTH=["","1.","2.","3.","4.","letzten"];
+const WDL=["","Montag","Dienstag","Mittwoch","Donnerstag","Freitag","Samstag","Sonntag"];
+const mondayOf=d=>{const x=new Date(d);x.setHours(12,0,0,0);x.setDate(x.getDate()-(wd(x)-1));return x};
+function occursOn(t,d){
+  const k=dayKey(d), f=t.freq||"weekly";
+  if(f==="once")return t.date===k;
+  if(t.startDate&&k<t.startDate)return false;
+  if(t.endDate&&k>t.endDate)return false;
+  if(f==="weekly")return (t.weekdays||[]).includes(wd(d));
+  if(f==="biweekly"){if(!(t.weekdays||[]).includes(wd(d)))return false;const ref=mondayOf(new Date((t.startDate||k)+"T12:00"));const wk=Math.round((mondayOf(d)-ref)/(7*864e5));return ((wk%2)+2)%2===0}
+  if(f==="monthly"){
+    if(t.monthMode==="nth"){if(wd(d)!==num(t.nthWeekday))return false;const n=num(t.nth);const day=d.getDate();if(n===5){const nx=new Date(d);nx.setDate(day+7);return nx.getMonth()!==d.getMonth()}return Math.ceil(day/7)===n}
+    const want=num(t.monthDay)||1;const last=new Date(d.getFullYear(),d.getMonth()+1,0).getDate();return d.getDate()===Math.min(want,last);
+  }
+  return false;
+}
+function rhythmText(t){const f=t.freq||"weekly";
+  if(f==="once")return "einmalig am "+dDE(t.date);
+  const days=(t.weekdays||[]).slice().sort().map(i=>WD[i]).join(", ");
+  let s=f==="weekly"?"wöchentlich "+days:f==="biweekly"?"14-täglich "+days+(t.startDate?" (ab "+dDE(t.startDate)+")":""):t.monthMode==="nth"?"monatlich am "+NTH[num(t.nth)]+" "+WDL[num(t.nthWeekday)]:"monatlich am "+(num(t.monthDay)||1)+".";
+  if(t.endDate)s+=" bis "+dDE(t.endDate);return s}
+const forEmp=(t,e)=>!(t.employeeIds||[]).length||t.employeeIds.includes(e.id);
 function editTask(t){
-  const x=t||{id:uid("t"),areaId:"",title:"Unterhaltsreinigung",weekdays:[],employeeIds:[],minutes:60};
+  const x=JSON.parse(JSON.stringify(t||{id:uid("t"),areaId:"",title:"Unterhaltsreinigung",freq:"weekly",weekdays:[],employeeIds:[],minutes:60,startDate:today()}));
+  x.freq=x.freq||"weekly"; x.weekdays=x.weekdays||[]; x.employeeIds=x.employeeIds||[];
   openDlg(`<h2>${t?"Aufgabe bearbeiten":"Neue Aufgabe"}</h2>
    <label class="f"><span>Bereich</span><select id="t_a">${areaOptions(x.areaId)}</select></label>
    <label class="f"><span>Aufgabe</span><input type="text" id="t_t" value="${esc(x.title)}"></label>
-   <div class="f"><span class="label">Wochentage</span><div class="checks">${[1,2,3,4,5,6,7].map(i=>`<label><input type="checkbox" name="wd" value="${i}" ${x.weekdays.includes(i)?"checked":""}>${WD[i]}</label>`).join("")}</div></div>
+   <div class="f"><span class="label">Rhythmus</span><div class="checks">${Object.entries(FREQ).map(([k,l])=>`<label><input type="radio" name="fq" value="${k}" ${x.freq===k?"checked":""}>${l}</label>`).join("")}</div></div>
+   <div id="fqBox" style="display:flex;flex-direction:column;gap:12px"></div>
    <div class="f"><span class="label">Mitarbeiter (keiner gewählt = alle)</span><div class="checks">${list("employees").sort(byName).map(e=>`<label><input type="checkbox" name="em" value="${esc(e.id)}" ${x.employeeIds.includes(e.id)?"checked":""}>${esc(e.name)}</label>`).join("")}</div></div>
    <label class="f"><span>Geplante Dauer (Minuten)</span><input type="number" id="t_m" value="${x.minutes||""}" min="0"></label>`,
-   async()=>{const o={...x,areaId:$("#t_a").value,title:$("#t_t").value.trim()||"Aufgabe",weekdays:[...document.querySelectorAll("input[name=wd]:checked")].map(i=>+i.value),employeeIds:[...document.querySelectorAll("input[name=em]:checked")].map(i=>i.value),minutes:num($("#t_m").value)};
-     if(!o.areaId){toast("Bitte einen Bereich wählen");return false} await save("tasks",o)}, null, t?()=>del("tasks",t.id):null);
+   async()=>{readFq();const o={...x,areaId:$("#t_a").value,title:$("#t_t").value.trim()||"Aufgabe",employeeIds:[...document.querySelectorAll("input[name=em]:checked")].map(i=>i.value),minutes:num($("#t_m").value)};
+     if(!o.areaId){toast("Bitte einen Bereich wählen");return false}
+     if((o.freq==="weekly"||o.freq==="biweekly")&&!o.weekdays.length){toast("Bitte mindestens einen Wochentag wählen");return false}
+     if(o.freq==="once"&&!o.date){toast("Bitte ein Datum wählen");return false}
+     if(o.freq==="biweekly"&&!o.startDate){toast("Bitte die erste Woche (Beginn) angeben");return false}
+     await save("tasks",o)}, null, t?()=>del("tasks",t.id):null);
+  const box=$("#fqBox");
+  function readFq(){const g=id=>{const el=document.getElementById(id);return el?el.value:undefined};
+    x.freq=(document.querySelector("input[name=fq]:checked")||{}).value||"weekly";
+    if(document.querySelector("input[name=wd]"))x.weekdays=[...document.querySelectorAll("input[name=wd]:checked")].map(i=>+i.value);
+    if(g("t_sd")!==undefined)x.startDate=g("t_sd"); if(g("t_ed")!==undefined)x.endDate=g("t_ed");
+    if(g("t_d")!==undefined)x.date=g("t_d"); if(g("t_md")!==undefined)x.monthDay=num(g("t_md"));
+    const mm=document.querySelector("input[name=mm]:checked"); if(mm)x.monthMode=mm.value;
+    if(g("t_n")!==undefined)x.nth=num(g("t_n")); if(g("t_nw")!==undefined)x.nthWeekday=num(g("t_nw"));}
+  function drawFq(){const f=x.freq;const wdBox=`<div class="f"><span class="label">Wochentage</span><div class="checks">${[1,2,3,4,5,6,7].map(i=>`<label><input type="checkbox" name="wd" value="${i}" ${x.weekdays.includes(i)?"checked":""}>${WD[i]}</label>`).join("")}</div></div>`;
+    const range=(lbl)=>`<div class="grid"><label class="f"><span>${lbl}</span><input type="date" id="t_sd" value="${esc(x.startDate||"")}"></label><label class="f"><span>Endet am (optional)</span><input type="date" id="t_ed" value="${esc(x.endDate||"")}"></label></div>`;
+    if(f==="weekly")box.innerHTML=wdBox+range("Gültig ab");
+    else if(f==="biweekly")box.innerHTML=wdBox+range("Erste Woche (Beginn)")+'<p class="small muted">Die Aufgabe findet in der Woche des Beginns statt und dann jede zweite Woche.</p>';
+    else if(f==="monthly"){const mode=x.monthMode||"day";box.innerHTML=`<div class="checks"><label><input type="radio" name="mm" value="day" ${mode==="day"?"checked":""}>am Tag des Monats</label><label><input type="radio" name="mm" value="nth" ${mode==="nth"?"checked":""}>an einem Wochentag</label></div>
+      ${mode==="day"?`<label class="f"><span>Tag des Monats (1–31, bei kürzeren Monaten der letzte Tag)</span><input type="number" min="1" max="31" id="t_md" value="${num(x.monthDay)||1}"></label>`
+       :`<div class="grid"><label class="f"><span>Welcher</span><select id="t_n">${[1,2,3,4,5].map(n=>`<option value="${n}" ${num(x.nth||1)===n?"selected":""}>${n===5?"letzter":n+"."}</option>`).join("")}</select></label><label class="f"><span>Wochentag</span><select id="t_nw">${[1,2,3,4,5,6,7].map(n=>`<option value="${n}" ${num(x.nthWeekday||1)===n?"selected":""}>${WDL[n]}</option>`).join("")}</select></label></div>`}
+      ${range("Gültig ab")}`;
+      box.querySelectorAll("input[name=mm]").forEach(r=>r.onchange=()=>{readFq();drawFq()})}
+    else box.innerHTML=`<label class="f"><span>Datum</span><input type="date" id="t_d" value="${esc(x.date||today())}"></label>`;
+  }
+  document.querySelectorAll("input[name=fq]").forEach(r=>r.onchange=()=>{readFq();drawFq()});
+  drawFq();
 }
 
 /* ---------- Verwaltung: Arbeitszeiten ---------- */
