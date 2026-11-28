@@ -92,9 +92,14 @@ dialog::backdrop{background:rgba(5,15,20,.5)}
 .pt{display:block;width:100%;text-align:left;border:1px solid var(--line);background:var(--surface);border-radius:6px;padding:4px 6px;margin-bottom:4px;cursor:pointer;font-size:.78rem;line-height:1.25}
 .tgl{display:flex;align-items:center;gap:8px;background:none;border:0;padding:4px 0;cursor:pointer;text-align:left;flex-wrap:wrap;min-width:0;color:var(--fg)}
 .tgl h3{margin:0}.car{width:14px;color:var(--muted)}
+.chk{display:flex;gap:10px;align-items:center;border:1px solid var(--line);border-radius:8px;padding:10px 12px;cursor:pointer}.chk input{width:20px;height:20px}
+.issue{display:flex;gap:12px;flex-wrap:wrap}.issue img{max-width:min(100%,260px);max-height:200px;border-radius:8px;object-fit:cover}
+.warnlist{display:flex;flex-direction:column;gap:6px}.warnlist>div{display:flex;gap:8px;align-items:flex-start}
+.lnk{background:none;border:0;padding:0;text-align:left;color:var(--fg);cursor:pointer;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px;font-size:.9rem}
 .sw{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px}
 .swb{width:26px;height:26px;border-radius:6px;border:2px solid var(--surface);outline:1px solid var(--line);cursor:pointer;padding:0}
 .pt span{display:block;color:var(--muted);font-size:.72rem}
+.pt.abs{background:var(--warn-soft)}.pt.unc{background:var(--bad-soft);border-color:var(--bad)}
 .pt.done{border-color:var(--leaf);background:var(--leaf-soft)}
 input[type=number]{-moz-appearance:textfield}input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
 .qrs{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(180px,1fr))}
@@ -121,7 +126,7 @@ pre.mail{white-space:pre-wrap;background:var(--bg);border-radius:8px;padding:12p
 <script>
 "use strict";
 const SEED = __SEED__;
-const COLS=["customers","buildings","areas","suppliers","materials","employees","tasks","stock","reports","timelogs","orders","settings"];
+const COLS=["customers","buildings","areas","suppliers","materials","employees","tasks","stock","reports","timelogs","orders","settings","issues","absences","subs"];
 const S={}; COLS.forEach(c=>S[c]={});
 let mode="local", db=null, userApi=null, isAdmin=true, loaded=false;
 const UI={planFilter:(()=>{try{return localStorage.getItem("mr-planfilter")||""}catch{return""}})(),view:null, adminTab:"start", empTab:"heute", stamm:"objekte", building:null, areaSel:null, week:0, month:null, empFilter:"", lastReport:null};
@@ -241,17 +246,18 @@ async function checkAllStock(){let n=0;for(const s of list("stock")){if(s.qty<s.
 /* ---------- Rahmen & Navigation ---------- */
 function currentView(){if(!isAdmin)return"emp";return UI.view||(ls.get("mr-view")||"admin")}
 function setView(v){UI.view=v;ls.set("mr-view",v);render()}
-const ADMIN_TABS=[["start","Übersicht"],["bestellungen","Bestellungen"],["lager","Lager"],["plan","Einsatzplan"],["zeiten","Arbeitszeiten"],["auswertung","Auswertung"],["stamm","Stammdaten"]];
+const ADMIN_TABS=[["start","Übersicht"],["maengel","Mängel"],["bestellungen","Bestellungen"],["lager","Lager"],["plan","Einsatzplan"],["zeiten","Arbeitszeiten"],["auswertung","Auswertung"],["stamm","Stammdaten"]];
 const EMP_TABS=[["heute","Heute"],["melden","Lager melden"]];
 function renderChrome(){
   const v=currentView(); const rb=$("#roleBtn");
   rb.hidden=!isAdmin; rb.textContent=v==="admin"?"Zur Mitarbeiter-App":"Zur Verwaltung";
   rb.onclick=()=>setView(v==="admin"?"emp":"admin");
   const tabs=v==="admin"?ADMIN_TABS:EMP_TABS; const cur=v==="admin"?UI.adminTab:UI.empTab;
-  $("#tabs").innerHTML=tabs.map(([k,l])=>`<button data-tab="${k}" ${k===cur?'aria-current="page"':""}>${esc(l)}${k==="bestellungen"?badgeOrders():""}</button>`).join("");
+  $("#tabs").innerHTML=tabs.map(([k,l])=>`<button data-tab="${k}" ${k===cur?'aria-current="page"':""}>${esc(l)}${k==="bestellungen"?badgeOrders():k==="maengel"?badgeIssues():""}</button>`).join("");
   $("#tabs").querySelectorAll("button").forEach(b=>b.onclick=()=>{if(v==="admin")UI.adminTab=b.dataset.tab;else UI.empTab=b.dataset.tab;render();window.scrollTo(0,0)});
   $("#sub").textContent=settings().company;
 }
+function badgeIssues(){const n=list("issues").filter(i=>i.status==="offen").length;return n?` <span class="chip bad">${n}</span>`:""}
 function badgeOrders(){const n=list("orders").filter(o=>o.status==="entwurf").length;return n?` <span class="chip warn">${n}</span>`:""}
 function render(){
   if(!loaded)return;
@@ -259,12 +265,113 @@ function render(){
   renderChrome();
   const v=currentView(); const m=$("#main");
   try{
-    if(v==="admin"){({start:vStart,bestellungen:vOrders,lager:vStock,plan:vPlan,zeiten:vTimes,auswertung:vEval,stamm:vStamm})[UI.adminTab](m)}
+    if(v==="admin"){({maengel:vIssues,start:vStart,bestellungen:vOrders,lager:vStock,plan:vPlan,zeiten:vTimes,auswertung:vEval,stamm:vStamm})[UI.adminTab](m)}
     else vEmployee(m);
   }catch(e){console.error(e);m.innerHTML='<div class="empty">Fehler bei der Anzeige: '+esc(e.message)+'</div>'}
 }
 function readHash(){const h=(location.hash||"").slice(1);const mt=h.match(/^lager-([A-Za-z0-9]+)$/);if(mt&&S.buildings[mt[1]]&&UI.hashDone!==h){UI.hashDone=h;UI.areaSel=mt[1];UI.empTab="melden";UI.view="emp"}}
 window.addEventListener("hashchange",()=>{UI.hashDone=null;render()});
+
+/* ---------- Abwesenheit & Vertretung ---------- */
+const ABS={urlaub:"Urlaub",krank:"Krankheit",sonst:"Abwesenheit"};
+function absentOn(empId,k){return list("absences").find(a=>a.employeeId===empId&&a.from<=k&&a.to>=k)}
+function subFor(taskId,k){return S.subs[k+"_"+taskId]}
+function assignees(t,k){const base=t.employeeIds||[];if(!base.length)return null;const res=base.filter(id=>!absentOn(id,k));const s=subFor(t.id,k);if(s&&s.employeeId&&!res.includes(s.employeeId))res.push(s.employeeId);return res}
+function taskForEmpOn(t,e,d){const k=dayKey(d);if(absentOn(e.id,k))return subFor(t.id,k)?.employeeId===e.id;const as=assignees(t,k);return as===null?true:as.includes(e.id)}
+function absentAssigned(t,k){return (t.employeeIds||[]).filter(id=>absentOn(id,k))}
+function uncovered(t,k){const as=assignees(t,k);return as!==null&&as.length===0}
+function editAbsence(a){
+  const x=a||{id:uid("ab"),employeeId:"",type:"urlaub",from:today(),to:today(),note:""};
+  openDlg(`<h2>${a?"Abwesenheit bearbeiten":"Abwesenheit eintragen"}</h2>
+   <label class="f"><span>Mitarbeiter</span><select id="ab_e">${list("employees").sort(byName).map(e=>`<option value="${esc(e.id)}" ${e.id===x.employeeId?"selected":""}>${esc(e.name)}</option>`).join("")}</select></label>
+   <div class="checks">${Object.entries(ABS).map(([k,l])=>`<label><input type="radio" name="abt" value="${k}" ${x.type===k?"checked":""}>${l}</label>`).join("")}</div>
+   <div class="grid"><label class="f"><span>Von</span><input type="date" id="ab_f" value="${esc(x.from)}"></label><label class="f"><span>Bis</span><input type="date" id="ab_t" value="${esc(x.to)}"></label></div>
+   <label class="f"><span>Bemerkung</span><input type="text" id="ab_n" value="${esc(x.note||"")}"></label>
+   <p class="small muted">Betroffene Aufgaben werden im Einsatzplan rot markiert. Dort teilst du per Klick eine Vertretung zu.</p>`,
+   async()=>{const o={...x,employeeId:$("#ab_e").value,type:(document.querySelector("input[name=abt]:checked")||{}).value||"sonst",from:$("#ab_f").value,to:$("#ab_t").value,note:$("#ab_n").value};
+     if(!o.from||!o.to||o.to<o.from){toast("Bitte gültigen Zeitraum wählen");return false}await save("absences",o)},null,a?()=>del("absences",a.id):null);
+}
+function editSub(t,k){
+  const s=subFor(t.id,k); const absent=absentAssigned(t,k); const a=S.areas[t.areaId];
+  openDlg(`<h2>Vertretung</h2><div class="small muted">${esc(areaPath(a))} · ${esc(a?.name)}</div><b>${esc(t.title)} am ${WD[wd(new Date(k+"T12:00"))]} ${dDE(k)}</b>
+   ${absent.length?`<div class="note">Abwesend: ${absent.map(id=>esc(S.employees[id]?.name)+" ("+esc(ABS[absentOn(id,k).type])+")").join(", ")}</div>`:""}
+   <label class="f"><span>Vertretung durch</span><select id="sb_e"><option value="">– keine –</option>${list("employees").sort(byName).filter(e=>!absentOn(e.id,k)).map(e=>`<option value="${esc(e.id)}" ${s?.employeeId===e.id?"selected":""}>${esc(e.name)}</option>`).join("")}</select></label>
+   <div class="row"><button type="button" class="btn sm" id="sb_task">Aufgabe bearbeiten</button></div>`,
+   async()=>{const v=$("#sb_e").value;if(v)await save("subs",{id:k+"_"+t.id,date:k,taskId:t.id,employeeId:v,forIds:absent});else if(s)await del("subs",s.id)});
+  $("#sb_task").onclick=()=>editTask(t);
+}
+
+/* ---------- Leistungsverzeichnis beim Beenden ---------- */
+function finishTask(log){
+  if(!log)return; const a=S.areas[log.areaId]; const cl=(a?.checklist||[]).filter(Boolean);
+  const done=async(checks,note)=>{const l=Object.assign({},log,{end:new Date().toISOString()});if(checks)l.checks=checks;if(note)l.remark=note;await save("timelogs",l);toast("Beendet. Danke!")};
+  if(!cl.length&&!log.taskId){done(null,"");return}
+  openDlg(`<h2>Aufgabe abschließen</h2><div class="small muted">${esc(areaPath(a))} · ${esc(a?.name)}</div>
+   ${cl.length?`<div class="label">Leistungsverzeichnis</div><div style="display:flex;flex-direction:column;gap:6px">${cl.map((c,i)=>`<label class="chk"><input type="checkbox" id="cl_${i}"> ${esc(c)}</label>`).join("")}</div><div class="row"><button type="button" class="btn sm" id="clAll">Alles erledigt</button></div>`:""}
+   <label class="f"><span>Bemerkung (optional)</span><input type="text" id="cl_note" placeholder="z.B. Spiegel im Herren-WC zerkratzt"></label>`,
+   async()=>{const checks=cl.length?cl.map((c,i)=>({t:c,ok:$("#cl_"+i).checked})):null;await done(checks,$("#cl_note").value.trim())},"Beenden");
+  const ca=$("#clAll"); if(ca)ca.onclick=()=>cl.forEach((c,i)=>$("#cl_"+i).checked=true);
+}
+
+/* ---------- Mängel mit Foto ---------- */
+function shrinkImage(file){return new Promise((res,rej)=>{const img=new Image();const url=URL.createObjectURL(file);img.onload=()=>{let w=img.naturalWidth,h=img.naturalHeight;const max=1000;if(w>max||h>max){const f=max/Math.max(w,h);w=Math.round(w*f);h=Math.round(h*f)}
+  const c=document.createElement("canvas");c.width=w;c.height=h;c.getContext("2d").drawImage(img,0,0,w,h);URL.revokeObjectURL(url);let q=.75,d=c.toDataURL("image/jpeg",q);while(d.length>180000&&q>.3){q-=.1;d=c.toDataURL("image/jpeg",q)}
+  if(d.length>180000){const c2=document.createElement("canvas");c2.width=Math.round(w*.6);c2.height=Math.round(h*.6);c2.getContext("2d").drawImage(c,0,0,c2.width,c2.height);d=c2.toDataURL("image/jpeg",.6)}res(d)};img.onerror=rej;img.src=url})}
+const safeImg=u=>typeof u==="string"&&/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(u)?u:"";
+function reportIssue(areaId,e){
+  let photo="";
+  openDlg(`<h2>Mangel oder Schaden melden</h2>
+   <label class="f"><span>Wo?</span><select id="is_a">${areaOptions(areaId)}</select></label>
+   <label class="f"><span>Was ist los?</span><textarea id="is_t" rows="3" placeholder="z.B. Seifenspender defekt, Wasserfleck an der Decke"></textarea></label>
+   <label class="f"><span>Foto (optional)</span><input type="file" id="is_p" accept="image/*" capture="environment"></label><img id="is_prev" alt="" hidden style="max-height:180px;border-radius:8px;object-fit:contain">
+   <div class="checks"><label><input type="checkbox" id="is_u"> dringend</label></div>`,
+   async()=>{const t=$("#is_t").value.trim();if(!t&&!photo){toast("Bitte kurz beschreiben oder ein Foto aufnehmen");return false}const a=S.areas[$("#is_a").value];
+     await save("issues",{id:uid("i"),areaId:a?.id||"",buildingId:a?.buildingId||"",customerId:S.buildings[a?.buildingId]?.customerId||"",employeeId:e?.id||"",at:new Date().toISOString(),text:t,photo,urgent:$("#is_u").checked,status:"offen"});toast("Gemeldet. Danke!")},"Melden");
+  $("#is_p").onchange=async ev=>{const f=ev.target.files[0];if(!f)return;try{photo=await shrinkImage(f);const p=$("#is_prev");p.src=photo;p.hidden=false}catch{toast("Foto konnte nicht gelesen werden")}};
+}
+function vIssues(m){
+  const is=list("issues").sort((a,b)=>(a.status==="offen"?0:1)-(b.status==="offen"?0:1)||(b.urgent?1:0)-(a.urgent?1:0)||b.at.localeCompare(a.at));
+  m.innerHTML=`<div class="row between"><h2>Mängel und Schäden</h2><button class="btn" id="newIs">Mangel erfassen</button></div>
+  ${is.map(i=>{const a=S.areas[i.areaId];const img=safeImg(i.photo);return `<div class="card"><div class="row between"><div><div class="small muted">${esc(areaPath(a))}</div><h3>${esc(a?.name||"Bereich")}</h3></div><div class="row">${i.urgent?'<span class="chip bad">dringend</span>':""}<span class="chip ${i.status==="offen"?"warn":"ok"}">${i.status==="offen"?"offen":"erledigt"}</span></div></div>
+    <div class="issue">${img?`<img src="${img}" alt="Foto zur Meldung">`:""}<div style="display:flex;flex-direction:column;gap:6px;min-width:0"><div>${esc(i.text||"(ohne Text)")}</div><div class="small muted">gemeldet von ${esc(S.employees[i.employeeId]?.name||"Verwaltung")} am ${dDE(i.at.slice(0,10))} ${hm(i.at)}</div>${i.status!=="offen"?`<div class="small">Erledigt am ${dDE((i.resolvedAt||"").slice(0,10))}${i.resolution?": "+esc(i.resolution):""}</div>`:""}</div></div>
+    <div class="row">${i.status==="offen"?`<button class="btn primary" data-res="${esc(i.id)}">Als erledigt markieren</button>`:`<button class="btn" data-reo="${esc(i.id)}">Wieder öffnen</button>`}<button class="btn danger" data-idel="${esc(i.id)}">Löschen</button></div></div>`}).join("")||'<div class="empty">Keine Meldungen. Mitarbeiter melden Mängel in ihrer App mit „Mangel melden“.</div>'}`;
+  $("#newIs").onclick=()=>reportIssue("",null);
+  m.querySelectorAll("[data-res]").forEach(b=>b.onclick=()=>{const i=S.issues[b.dataset.res];openDlg(`<h2>Mangel erledigt</h2><label class="f"><span>Was wurde gemacht? (optional)</span><input type="text" id="rs_t"></label>`,async()=>{await save("issues",{...i,status:"erledigt",resolvedAt:new Date().toISOString(),resolution:$("#rs_t").value.trim()})},"Speichern")});
+  m.querySelectorAll("[data-reo]").forEach(b=>b.onclick=()=>{const i=S.issues[b.dataset.reo];save("issues",{...i,status:"offen"})});
+  m.querySelectorAll("[data-idel]").forEach(b=>b.onclick=()=>confirmBtn(b,()=>del("issues",b.dataset.idel),"Wirklich löschen?"));
+}
+
+/* ---------- Arbeitszeit-Prüfungen & Stundenkonto ---------- */
+function dayLogs(empId,k){return list("timelogs").filter(l=>l.employeeId===empId&&l.date===k&&l.start&&l.end).sort((a,b)=>a.start.localeCompare(b.start))}
+function arbzgIssues(empId,monthKey){
+  const out=[]; const dates=[...new Set(list("timelogs").filter(l=>l.employeeId===empId&&l.date.startsWith(monthKey)&&l.end).map(l=>l.date))].sort();
+  for(const k of dates){const ls=dayLogs(empId,k);const work=ls.reduce((s,l)=>s+mins(l.start,l.end),0);let gaps=0;for(let i=1;i<ls.length;i++)gaps+=Math.max(0,mins(ls[i-1].end,ls[i].start));
+    if(work>600)out.push({date:k,bad:true,msg:`${hhmm(work)} Arbeitszeit (max. 10 Std.)`});
+    if(work>540&&gaps<45)out.push({date:k,msg:`über 9 Std. mit nur ${gaps} Min. Pause (45 Min. nötig)`});
+    else if(work>360&&gaps<30)out.push({date:k,msg:`über 6 Std. mit nur ${gaps} Min. Pause (30 Min. nötig)`});
+    const prev=new Date(k+"T12:00");prev.setDate(prev.getDate()-1);const pl=dayLogs(empId,dayKey(prev));
+    if(pl.length&&ls.length){const rest=mins(pl[pl.length-1].end,ls[0].start);if(rest<660)out.push({date:k,msg:`nur ${hhmm(rest)} Ruhezeit seit gestern (11 Std. nötig)`})}}
+  return out;
+}
+function monthMinutes(empId,monthKey){return list("timelogs").filter(l=>l.employeeId===empId&&l.date.startsWith(monthKey)).reduce((s,l)=>s+mins(l.start,l.end),0)}
+const minijobLimit=()=>num(settings().minijobLimit)||603;
+function empMonth(e,monthKey){const mn=monthMinutes(e.id,monthKey);const pay=mn/60*num(e.wage);return {mn,soll:num(e.monthlyHours)*60,pay,mini:e.kind==="minijob",over:e.kind==="minijob"&&pay>minijobLimit(),near:e.kind==="minijob"&&pay>minijobLimit()*.9}}
+
+/* ---------- Leistungsnachweis ---------- */
+function proofHtml(cid,monthKey){
+  const c=S.customers[cid]; const st=settings(); const bIds=list("buildings").filter(b=>b.customerId===cid).map(b=>b.id);
+  const logs=list("timelogs").filter(l=>l.date.startsWith(monthKey)&&l.end&&bIds.includes(S.areas[l.areaId]?.buildingId)).sort((a,b)=>a.start.localeCompare(b.start));
+  const total=logs.reduce((s,l)=>s+mins(l.start,l.end),0); const [y,mo]=monthKey.split("-");
+  const css="body{font-family:Arial,Helvetica,sans-serif;color:#15232C;margin:28px;font-size:13px}h1{font-size:20px;color:#1D506B;margin:0}h2{font-size:15px;color:#1D506B;margin:22px 0 6px}.sub{color:#5B6B76;margin:4px 0 16px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #C9D3DA;padding:5px 7px;text-align:left;vertical-align:top}th{background:#EEF3F6}td.n{text-align:right;white-space:nowrap}.ck{font-size:11px;color:#5B6B76}.sig{display:flex;gap:40px;margin-top:40px}.sig div{flex:1;border-top:1px solid #15232C;padding-top:4px;font-size:11px}";
+  const rows=logs.map(l=>{const a=S.areas[l.areaId];const b=S.buildings[a?.buildingId];const t=S.tasks[l.taskId];const ck=l.checks?`<div class="ck">${l.checks.map(x=>(x.ok?"☑ ":"☐ ")+esc(x.t)).join(" · ")}</div>`:"";
+    return `<tr><td>${WD[wd(new Date(l.date+"T12:00"))]} ${dDE(l.date)}</td><td>${esc(b?.name)} · ${esc(a?.name)}</td><td>${esc(t?.title||l.note||"")}${ck}${l.remark?`<div class="ck">Bemerkung: ${esc(l.remark)}</div>`:""}</td><td>${esc(S.employees[l.employeeId]?.name||"")}</td><td class="n">${hm(l.start)}–${hm(l.end)}</td><td class="n">${hhmm(mins(l.start,l.end))}</td></tr>`}).join("");
+  const iss=list("issues").filter(i=>i.customerId===cid&&i.at.startsWith(monthKey));
+  return `<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Leistungsnachweis ${esc(c?.name)} ${mo}/${y}</title><style>${css}</style></head><body>
+  <h1>Leistungsnachweis ${mo}/${y}</h1><div class="sub">${esc(st.company)} für <b>${esc(c?.name)}</b> · ${logs.length} Einsätze · gesamt ${hhmm(total)}</div>
+  ${logs.length?`<table><tr><th>Datum</th><th>Objekt · Bereich</th><th>Leistung</th><th>Mitarbeiter</th><th>Zeit</th><th>Dauer</th></tr>${rows}<tr><td colspan="5"><b>Summe</b></td><td class="n"><b>${hhmm(total)}</b></td></tr></table>`:"<p>Keine erfassten Einsätze in diesem Monat.</p>"}
+  ${iss.length?`<h2>Gemeldete Mängel</h2><table><tr><th>Datum</th><th>Bereich</th><th>Beschreibung</th><th>Status</th></tr>${iss.map(i=>`<tr><td>${dDE(i.at.slice(0,10))}</td><td>${esc(S.areas[i.areaId]?.name||"")}</td><td>${esc(i.text)}</td><td>${i.status==="offen"?"offen":"erledigt"+(i.resolution?": "+esc(i.resolution):"")}</td></tr>`).join("")}</table>`:""}
+  <div class="sig"><div>Ort, Datum</div><div>Unterschrift ${esc(st.company)}</div><div>Unterschrift Kunde</div></div></body></html>`;
+}
 
 /* ---------- Mitarbeiter-Ansicht ---------- */
 function me(){const id=ls.get("mr-emp");return id&&S.employees[id]?S.employees[id]:null}
@@ -279,29 +386,32 @@ function vEmployee(m){
   }
   const head=`<div class="row between"><span class="small muted">Angemeldet: <b style="color:var(--fg)">${esc(e.name)}</b></span><button class="btn sm" id="chg">Wechseln</button></div>`;
   if(UI.empTab==="heute"){
-    const d=new Date(), k=today();
-    const tasks=list("tasks").filter(t=>occursOn(t,d)&&forEmp(t,e));
-    const items=tasks.map(t=>{const a=S.areas[t.areaId];const log=S.timelogs[k+"_"+t.id+"_"+e.id];const st=log?(log.end?"done":"run"):"";
+    const d=new Date(), k=today(); const ab=absentOn(e.id,k);
+    const tasks=list("tasks").filter(t=>occursOn(t,d)&&taskForEmpOn(t,e,d));
+    const items=tasks.map(t=>{const a=S.areas[t.areaId];const log=S.timelogs[k+"_"+t.id+"_"+e.id];const st=log?(log.end?"done":"run"):"";const sub=subFor(t.id,k);
       return `<div class="task ${st}"><div class="where">${esc(areaPath(a))}</div><h3>${esc(a?.name||"Bereich")} · ${esc(t.title)}</h3>
-      ${st==="done"?`<div class="row"><span class="chip ok">Erledigt</span><span class="small">${hm(log.start)}–${hm(log.end)} Uhr · ${hhmm(mins(log.start,log.end))}</span></div>
-        <button class="btn" data-rep="${esc(a?.buildingId||"")}">Vorratslager ${esc(S.buildings[a?.buildingId]?.name||"")} melden</button>`
-      :st==="run"?`<div class="row"><span class="chip info">Läuft seit ${hm(log.start)} Uhr</span></div><button class="btn big primary" data-end="${esc(t.id)}">Aufgabe beenden</button>`
-      :`<div class="small muted">Geplant: ${t.minutes?t.minutes+" Min.":"–"}</div><button class="btn big leaf" data-start="${esc(t.id)}">Aufgabe starten</button>`}</div>`}).join("");
+      ${sub&&sub.employeeId===e.id?`<div><span class="chip warn">Vertretung</span></div>`:""}
+      ${st==="done"?`<div class="row"><span class="chip ok">Erledigt</span><span class="small">${hm(log.start)}–${hm(log.end)} Uhr · ${hhmm(mins(log.start,log.end))}</span>${log.checks?`<span class="small muted">${log.checks.filter(c=>c.ok).length}/${log.checks.length} Punkte</span>`:""}</div>
+        <div class="row"><button class="btn" data-rep="${esc(a?.buildingId||"")}">Vorratslager melden</button><button class="btn" data-iss="${esc(t.areaId)}">Mangel melden</button></div>`
+      :st==="run"?`<div class="row"><span class="chip info">Läuft seit ${hm(log.start)} Uhr</span></div><button class="btn big primary" data-end="${esc(t.id)}">Aufgabe beenden</button><button class="btn" data-iss="${esc(t.areaId)}">Mangel melden</button>`
+      :`<div class="small muted">Geplant: ${t.minutes?t.minutes+" Min.":"–"}${(a?.checklist||[]).length?" · "+a.checklist.length+" Punkte im Leistungsverzeichnis":""}</div><button class="btn big leaf" data-start="${esc(t.id)}">Aufgabe starten</button>`}</div>`}).join("");
     const free=list("timelogs").filter(l=>l.employeeId===e.id&&!l.taskId&&(!l.end||l.date===k)).sort((a,b)=>(a.start||"").localeCompare(b.start||""));
     const freeHtml=free.map(l=>{const a=S.areas[l.areaId];return `<div class="task ${l.end?"done":"run"}"><div class="where">${esc(areaPath(a))}</div><h3>${esc(a?.name||"Bereich")} · ${esc(l.note||"Einsatz ohne Plan")}</h3>
       ${l.end?`<div class="row"><span class="chip ok">Erledigt</span><span class="small">${hm(l.start)}–${hm(l.end)} Uhr · ${hhmm(mins(l.start,l.end))}</span></div>`:`<div class="row"><span class="chip info">Läuft seit ${hm(l.start)} Uhr</span></div><button class="btn big primary" data-fend="${esc(l.id)}">Einsatz beenden</button>`}</div>`}).join("");
     let next="";
-    if(!items){for(let i=1;i<=31&&!next;i++){const nd=new Date(d);nd.setDate(d.getDate()+i);const nt=list("tasks").filter(t=>occursOn(t,nd)&&forEmp(t,e));
+    if(!items){for(let i=1;i<=31&&!next;i++){const nd=new Date(d);nd.setDate(d.getDate()+i);const nt=list("tasks").filter(t=>occursOn(t,nd)&&taskForEmpOn(t,e,nd));
       if(nt.length)next=`<div class="small muted">Nächster Einsatz: <b style="color:var(--fg)">${WD[wd(nd)]} ${dDE(dayKey(nd))}</b>, ${nt.map(t=>esc(S.areas[t.areaId]?.name||"")+" ("+esc(S.buildings[S.areas[t.areaId]?.buildingId]?.name||"")+")").join(", ")}</div>`}}
-    m.innerHTML=`${head}<div class="card"><div class="row between"><h2>Heute, ${WD[wd(d)]} ${dDE(k)}</h2></div>
+    m.innerHTML=`${head}<div class="card"><div class="row between"><h2>Heute, ${WD[wd(d)]} ${dDE(k)}</h2><button class="btn sm" data-iss="">Mangel melden</button></div>
+      ${ab?`<div class="note">Für heute ist ${esc(ABS[ab.type]||"Abwesenheit")} eingetragen.</div>`:""}
       ${items||'<div class="empty">Für heute sind dir keine Aufgaben zugeteilt.</div>'}${next}${freeHtml}
-      <details><summary class="small" style="cursor:pointer">Einsatz ohne Plan starten (z.B. Vertretung, Sonderreinigung)</summary>
+      <details><summary class="small" style="cursor:pointer">Einsatz ohne Plan starten (z.B. Sonderreinigung)</summary>
         <div class="row" style="margin-top:8px"><select id="freeA" style="flex:1;min-width:180px">${areaOptions("")}</select><button class="btn leaf" id="freeGo">Starten</button></div></details>
       <p class="small muted">Start und Ende werden mit Uhrzeit gespeichert und dienen als Arbeitszeitnachweis.</p></div>`;
     m.querySelectorAll("[data-start]").forEach(b=>b.onclick=async()=>{const t=S.tasks[b.dataset.start];await save("timelogs",{id:k+"_"+t.id+"_"+e.id,date:k,taskId:t.id,areaId:t.areaId,employeeId:e.id,start:new Date().toISOString(),end:null});toast("Gestartet um "+hm(new Date().toISOString())+" Uhr")});
-    m.querySelectorAll("[data-end]").forEach(b=>b.onclick=async()=>{const l=Object.assign({},S.timelogs[k+"_"+b.dataset.end+"_"+e.id]);l.end=new Date().toISOString();await save("timelogs",l);toast("Beendet. Danke!")});
+    m.querySelectorAll("[data-end]").forEach(b=>b.onclick=()=>finishTask(S.timelogs[k+"_"+b.dataset.end+"_"+e.id]));
     const fg=$("#freeGo"); if(fg)fg.onclick=async()=>{const aid=$("#freeA").value;if(!aid)return;await save("timelogs",{id:uid("l"),date:k,taskId:"",areaId:aid,employeeId:e.id,start:new Date().toISOString(),end:null,note:"Einsatz ohne Plan"});toast("Gestartet um "+hm(new Date().toISOString())+" Uhr")};
-    m.querySelectorAll("[data-fend]").forEach(b=>b.onclick=async()=>{const l=Object.assign({},S.timelogs[b.dataset.fend]);l.end=new Date().toISOString();await save("timelogs",l);toast("Beendet. Danke!")});
+    m.querySelectorAll("[data-fend]").forEach(b=>b.onclick=()=>finishTask(S.timelogs[b.dataset.fend]));
+    m.querySelectorAll("[data-iss]").forEach(b=>b.onclick=()=>reportIssue(b.dataset.iss,e));
     m.querySelectorAll("[data-rep]").forEach(b=>b.onclick=()=>{UI.areaSel=b.dataset.rep;UI.empTab="melden";UI.lastReport=null;render()});
   } else {
     if(UI.lastReport){
@@ -338,7 +448,30 @@ function vEmployee(m){
 }
 
 /* ---------- Verwaltung: Übersicht ---------- */
+/* ---------- Warnhinweise für die Übersicht ---------- */
+function computeWarnings(){
+  const w=[]; const now=new Date(); const k=today();
+  // offene Mängel
+  const iss=list("issues").filter(i=>i.status==="offen"); if(iss.length)w.push({lvl:iss.some(i=>i.urgent)?"bad":"warn",tab:"maengel",txt:`${iss.length} offene Mängel/Schäden${iss.some(i=>i.urgent)?", davon "+iss.filter(i=>i.urgent).length+" dringend":""}`});
+  // nicht erledigte Aufgaben der letzten 3 Tage
+  const miss=[]; for(let i=1;i<=3;i++){const d=new Date(now);d.setDate(d.getDate()-i);const dk=dayKey(d);list("tasks").forEach(t=>{if(occursOn(t,d)&&!list("timelogs").some(l=>l.taskId===t.id&&l.date===dk&&l.end))miss.push({t,dk})})}
+  miss.slice(0,6).forEach(x=>{const a=S.areas[x.t.areaId];w.push({lvl:"warn",tab:"plan",txt:`Nicht erledigt: ${WD[wd(new Date(x.dk+"T12:00"))]} ${dDE(x.dk)} · ${S.buildings[a?.buildingId]?.name||""} · ${a?.name||""} · ${x.t.title}`})});
+  if(miss.length>6)w.push({lvl:"warn",tab:"plan",txt:`… und ${miss.length-6} weitere nicht erledigte Aufgaben`});
+  // vergessene Einsätze
+  list("timelogs").filter(l=>!l.end&&l.start&&(l.date<k||mins(l.start,now.toISOString())>720)).forEach(l=>w.push({lvl:"bad",tab:"zeiten",txt:`Einsatz läuft seit ${dDE(l.date)} ${hm(l.start)} Uhr (${S.employees[l.employeeId]?.name||"?"}, ${S.areas[l.areaId]?.name||""}): bitte Ende nachtragen`}));
+  // Lager nicht gezählt
+  list("buildings").sort(byName).forEach(b=>{if(!list("stock").some(s=>s.buildingId===b.id))return;const last=list("reports").filter(r=>r.buildingId===b.id&&r.type!=="eingang").map(r=>r.date).sort().pop();
+    if(!last)w.push({lvl:"warn",tab:"lager",txt:`Vorratslager ${b.name}: noch nie gezählt`});else{const days=Math.round((new Date(k+"T12:00")-new Date(last+"T12:00"))/864e5);if(days>14)w.push({lvl:"warn",tab:"lager",txt:`Vorratslager ${b.name}: seit ${days} Tagen nicht gezählt`})}});
+  // fehlende Vertretungen in den nächsten 7 Tagen
+  let unc=0; for(let i=0;i<7;i++){const d=new Date(now);d.setDate(d.getDate()+i);list("tasks").forEach(t=>{if(occursOn(t,d)&&uncovered(t,dayKey(d)))unc++})}
+  if(unc)w.push({lvl:"bad",tab:"plan",txt:`${unc} Aufgaben in den nächsten 7 Tagen ohne Vertretung (Urlaub/Krankheit)`});
+  // Arbeitszeit & Minijob (laufender Monat)
+  const mk=k.slice(0,7); list("employees").forEach(e=>{const r=empMonth(e,mk);if(r.over)w.push({lvl:"bad",tab:"zeiten",txt:`${e.name}: Minijob-Grenze im laufenden Monat überschritten (${eur(r.pay)})`});else if(r.near)w.push({lvl:"warn",tab:"zeiten",txt:`${e.name}: nahe an der Minijob-Grenze (${eur(r.pay)})`});
+    const ai=arbzgIssues(e.id,mk);if(ai.length)w.push({lvl:ai.some(x=>x.bad)?"bad":"warn",tab:"zeiten",txt:`${e.name}: ${ai.length} Hinweis${ai.length>1?"e":""} zum Arbeitszeitgesetz`})});
+  return w;
+}
 function vStart(m){
+  const warns=computeWarnings();
   const drafts=list("orders").filter(o=>o.status==="entwurf"); const low=list("stock").filter(s=>s.qty<s.min);
   const k=today(); const todays=[]; list("tasks").forEach(t=>{if(occursOn(t,new Date()))todays.push(t)});
   const logs=list("timelogs").filter(l=>l.date===k); const done=todays.filter(t=>logs.some(l=>l.taskId===t.id&&l.end)).length;
@@ -346,6 +479,7 @@ function vStart(m){
   m.innerHTML=`${mode==="local"?'<div class="note">Demo-Modus: Die Daten liegen nur in diesem Browser. In der geteilten Version sehen alle dieselben Daten.</div>':""}
   <div class="kpis"><div class="kpi"><b>${drafts.length}</b><span>Bestellvorschläge zur Freigabe</span></div><div class="kpi"><b>${low.length}</b><span>Artikel unter Mindestbestand</span></div>
   <div class="kpi"><b>${done}/${todays.length}</b><span>Aufgaben heute erledigt</span></div><div class="kpi"><b>${wk}</b><span>Meldungen in 7 Tagen</span></div></div>
+  <div class="card"><h3>Hinweise</h3>${warns.length?`<div class="warnlist">${warns.map(x=>`<div><span class="chip ${x.lvl}">${x.lvl==="bad"?"wichtig":"prüfen"}</span><button class="lnk" data-go="${x.tab}">${esc(x.txt)}</button></div>`).join("")}</div>`:'<div class="note">Alles im grünen Bereich.</div>'}</div>
   <div class="grid">
    <div class="card"><div class="row between"><h3>Unter Mindestbestand</h3><button class="btn sm" id="goL">Zum Lager</button></div>
     ${low.length?`<div class="tbl"><table><tr><th>Gebäude</th><th>Material</th><th class="num">Bestand</th><th class="num">Min</th></tr>${low.map(s=>`<tr><td>${esc(S.buildings[s.buildingId]?.name)}</td><td>${esc(S.materials[s.materialId]?.name)}</td><td class="num"><span class="chip ${stockState(s)}">${fmtN(s.qty)}</span></td><td class="num">${fmtN(s.min)}</td></tr>`).join("")}</table></div>`:'<div class="empty">Alle Bestände sind ausreichend.</div>'}</div>
@@ -354,6 +488,7 @@ function vStart(m){
   </div>
   <div class="card"><h3>Letzte Meldungen</h3>${reps.length?`<div class="tbl"><table><tr><th>Zeit</th><th>Lager</th><th>Mitarbeiter</th><th class="num">gezählt</th></tr>${reps.slice(0,10).map(r=>`<tr><td>${dDE(r.date)} ${hm(r.at)}</td><td>${esc(S.buildings[r.buildingId]?.name)}</td><td>${esc(S.employees[r.employeeId]?.name)}</td><td class="num">${(r.lines||[]).length} Artikel</td></tr>`).join("")}</table></div>`:'<div class="empty">Noch keine Meldungen. Sie erscheinen hier, sobald ein Mitarbeiter ein Vorratslager zählt.</div>'}</div>`;
   $("#goL").onclick=()=>{UI.adminTab="lager";render()};
+  m.querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>{UI.adminTab=b.dataset.go;render();window.scrollTo(0,0)});
 }
 
 /* ---------- Verwaltung: Bestellungen ---------- */
@@ -457,10 +592,15 @@ function vPlan(m){
   <div class="row"><button class="btn sm" id="pw">← Woche</button><b>KW ${kw(ws)} · ${dDE(dayKey(days[0]))} – ${dDE(dayKey(days[6]))}</b><button class="btn sm" id="nw">Woche →</button>${UI.week?'<button class="btn sm" id="tw">Heute</button>':""}</div>
   <div class="tbl"><table class="week"><tr><th>Kunde · Objekt · Bereich</th>${days.map(d=>`<th>${WD[wd(d)]} ${d.getDate()}.${d.getMonth()+1}.</th>`).join("")}</tr>
   ${areasWithTasks.map(a=>`<tr><td style="border-left:5px solid ${areaColor(a)}"><div class="small muted">${esc(areaPath(a))}</div><b>${esc(a.name)}</b></td>${days.map(d=>{const k=dayKey(d);const ts=tasks.filter(t=>t.areaId===a.id&&occursOn(t,d));
-    return `<td class="${k===today()?"today":""}">${ts.map(t=>{const logs=list("timelogs").filter(l=>l.taskId===t.id&&l.date===k);const done=logs.some(l=>l.end);return `<button class="pt ${done?"done":""}" style="border-left:4px solid ${areaColor(S.areas[t.areaId])}" data-t="${esc(t.id)}">${done?"✓ ":""}${esc(t.title)}<span>${(t.employeeIds||[]).map(ini).join(", ")||"alle"}</span></button>`}).join("")}</td>`}).join("")}</tr>`).join("")||`<tr><td colspan="8" class="muted">In dieser Woche ist nichts geplant.</td></tr>`}</table></div>
-  <p class="small muted">✓ = vom Mitarbeiter als erledigt bestätigt. Aufgabe anklicken zum Bearbeiten.</p>
+    return `<td class="${k===today()?"today":""}">${ts.map(t=>{const logs=list("timelogs").filter(l=>l.taskId===t.id&&l.date===k);const done=logs.some(l=>l.end);const ab=absentAssigned(t,k);const sb=subFor(t.id,k);const unc=uncovered(t,k);return `<button class="pt ${done?"done":""} ${unc?"unc":ab.length?"abs":""}" style="border-left:4px solid ${areaColor(S.areas[t.areaId])}" ${ab.length||sb?`data-sub="${esc(t.id)}|${k}"`:`data-t="${esc(t.id)}"`}>${done?"✓ ":""}${esc(t.title)}<span>${(t.employeeIds||[]).map(id=>ab.includes(id)?`<s>${ini(id)}</s>`:ini(id)).join(", ")||"alle"}${sb?" → "+ini(sb.employeeId)+" (Vertr.)":""}${unc?" · Vertretung fehlt":""}</span></button>`}).join("")}</td>`}).join("")}</tr>`).join("")||`<tr><td colspan="8" class="muted">In dieser Woche ist nichts geplant.</td></tr>`}</table></div>
+  <p class="small muted">✓ = erledigt. Rot = Mitarbeiter abwesend, Vertretung fehlt; gelb = teilweise abwesend. Anklicken zum Bearbeiten oder um eine Vertretung zuzuteilen.</p>
+  <div class="card"><div class="row between"><h3>Urlaub und Krankheit</h3><button class="btn" id="newAb">Abwesenheit eintragen</button></div>
+  ${(()=>{const ab=list("absences").filter(a=>a.to>=today()).sort((a,b)=>a.from.localeCompare(b.from));return ab.length?`<div class="tbl"><table><tr><th>Mitarbeiter</th><th>Art</th><th>Zeitraum</th><th>offene Vertretungen</th><th></th></tr>${ab.map(a=>{let open=0;for(let d=new Date(a.from+"T12:00");dayKey(d)<=a.to;d.setDate(d.getDate()+1)){const k=dayKey(d);if(k<today())continue;list("tasks").forEach(t=>{if(occursOn(t,d)&&(t.employeeIds||[]).includes(a.employeeId)&&uncovered(t,k))open++})}
+    return `<tr><td>${esc(S.employees[a.employeeId]?.name||"?")}</td><td><span class="chip ${a.type==="krank"?"bad":"info"}">${esc(ABS[a.type]||a.type)}</span></td><td>${dDE(a.from)} – ${dDE(a.to)}</td><td>${open?`<span class="chip bad">${open}</span>`:'<span class="chip ok">keine</span>'}</td><td><button class="btn sm" data-ab="${esc(a.id)}">Bearbeiten</button></td></tr>`}).join("")}</table></div>`:'<div class="empty">Keine aktuellen Abwesenheiten.</div>'})()}</div>
   <div class="card"><h3>Alle Aufgaben</h3>${tasks.length?`<div class="tbl"><table><tr><th>Kunde · Objekt · Bereich</th><th>Aufgabe</th><th>Rhythmus</th><th>Mitarbeiter</th><th></th></tr>${tasks.slice().sort((x,y)=>(x.freq==="once")-(y.freq==="once")||areaPath(S.areas[x.areaId]).localeCompare(areaPath(S.areas[y.areaId]))||byName(S.areas[x.areaId]||{},S.areas[y.areaId]||{})).filter(t=>t.freq!=="once"||t.date>=today()).map(t=>{const a=S.areas[t.areaId];return `<tr><td style="border-left:5px solid ${areaColor(a)}"><div class="small muted">${esc(areaPath(a))}</div>${esc(a?.name)}</td><td>${esc(t.title)}</td><td><span class="chip info">${esc(FREQ[t.freq||"weekly"])}</span><div class="small muted">${esc(rhythmText(t))}</div></td><td class="small">${(t.employeeIds||[]).map(id=>esc(S.employees[id]?.name||"?")).join(", ")||"alle"}</td><td><button class="btn sm" data-t="${esc(t.id)}">Bearbeiten</button></td></tr>`}).join("")}</table></div>`:'<div class="empty">Noch keine Aufgaben. Mit „Aufgabe anlegen“ legst du die erste an.</div>'}<p class="small muted">Vergangene einmalige Aufgaben werden ausgeblendet, ihre Zeiten bleiben unter Arbeitszeiten erhalten.</p></div>`;
   $("#pw").onclick=()=>{UI.week--;render()}; $("#nw").onclick=()=>{UI.week++;render()}; const tw=$("#tw"); if(tw)tw.onclick=()=>{UI.week=0;render()};
+  $("#newAb").onclick=()=>editAbsence(null); m.querySelectorAll("[data-ab]").forEach(b=>b.onclick=()=>editAbsence(S.absences[b.dataset.ab]));
+  m.querySelectorAll("[data-sub]").forEach(b=>b.onclick=()=>{const [tid,k]=b.dataset.sub.split("|");editSub(S.tasks[tid],k)});
   $("#pf").onchange=e=>{UI.planFilter=e.target.value;ls.set("mr-planfilter",UI.planFilter);render()};
   $("#newT").onclick=()=>editTask(null); m.querySelectorAll("[data-t]").forEach(b=>b.onclick=()=>editTask(S.tasks[b.dataset.t]));
 }
@@ -538,7 +678,13 @@ function vTimes(m){
   m.innerHTML=`<div class="row between"><h2>Arbeitszeiten</h2><div class="row"><button class="btn" id="addTL">Zeit nachtragen</button><button class="btn" id="csv">CSV exportieren</button></div></div>
   <div class="row"><select id="mSel" style="width:auto">${months.map(x=>`<option ${x===UI.month?"selected":""} value="${x}">${x.slice(5)}/${x.slice(0,4)}</option>`).join("")}</select>
    <select id="eSel" style="width:auto"><option value="">Alle Mitarbeiter</option>${list("employees").sort(byName).map(e=>`<option value="${esc(e.id)}" ${e.id===UI.empFilter?"selected":""}>${esc(e.name)}</option>`).join("")}</select></div>
-  <div class="kpis">${Object.entries(tot).map(([id,mn])=>`<div class="kpi"><b>${hhmm(mn)}</b><span>${esc(S.employees[id]?.name||"?")}</span></div>`).join("")||'<div class="kpi"><b>0:00 h</b><span>in diesem Monat</span></div>'}</div>
+  <div class="card"><h3>Stundenkonto ${UI.month.slice(5)}/${UI.month.slice(0,4)}</h3><div class="tbl"><table><tr><th>Mitarbeiter</th><th>Beschäftigung</th><th class="num">Ist</th><th class="num">Soll</th><th class="num">Saldo</th><th class="num">Verdienst</th><th>Hinweise</th></tr>
+  ${list("employees").filter(e=>!UI.empFilter||e.id===UI.empFilter).sort(byName).map(e=>{const r=empMonth(e,UI.month);const iss=arbzgIssues(e.id,UI.month);const sal=r.mn-r.soll;
+   return `<tr><td>${esc(e.name)}</td><td class="small">${esc({minijob:"Minijob",teilzeit:"Teilzeit",vollzeit:"Vollzeit"}[e.kind]||"–")}</td><td class="num">${hhmm(r.mn)}</td><td class="num">${r.soll?hhmm(r.soll):"–"}</td><td class="num">${r.soll?(sal<0?"−":"+")+hhmm(Math.abs(sal)):"–"}</td>
+   <td class="num">${num(e.wage)?eur(r.pay):"–"}${r.mini?`<div class="small muted">Grenze ${eur(minijobLimit())}</div>`:""}</td>
+   <td>${r.over?'<span class="chip bad">Minijob-Grenze überschritten</span> ':r.near?'<span class="chip warn">nahe Minijob-Grenze</span> ':""}${iss.length?`<span class="chip warn">${iss.length} Arbeitszeit-Hinweis${iss.length>1?"e":""}</span>`:(r.over||r.near)?"":'<span class="chip ok">ok</span>'}</td></tr>`}).join("")||'<tr><td colspan="7" class="muted">Noch keine Mitarbeiter.</td></tr>'}</table></div>
+  ${(()=>{const all=list("employees").filter(e=>!UI.empFilter||e.id===UI.empFilter).flatMap(e=>arbzgIssues(e.id,UI.month).map(x=>({...x,e})));return all.length?`<div class="label">Arbeitszeitgesetz prüfen</div><div class="warnlist">${all.map(x=>`<div><span class="chip ${x.bad?"bad":"warn"}">${dDE(x.date)}</span><span class="small">${esc(x.e.name)}: ${esc(x.msg)}</span></div>`).join("")}</div>`:""})()}
+  <p class="small muted">Soll-Stunden, Stundenlohn und Beschäftigungsart pflegst du unter Stammdaten › Mitarbeiter. Pausen werden aus den Lücken zwischen den Einsätzen eines Tages berechnet.</p></div>
   <div class="tbl"><table><tr><th>Datum</th><th>Mitarbeiter</th><th>Bereich / Aufgabe</th><th>Beginn</th><th>Ende</th><th class="num">Dauer</th><th></th></tr>
   ${logs.map(l=>{const a=S.areas[l.areaId];return `<tr><td>${WD[wd(new Date(l.date+"T12:00"))]} ${dDE(l.date)}</td><td>${esc(S.employees[l.employeeId]?.name)}</td><td>${esc(S.buildings[a?.buildingId]?.name)} · ${esc(a?.name)}<div class="small muted">${esc(S.tasks[l.taskId]?.title||l.note||"")}</div></td><td>${hm(l.start)}</td><td>${l.end?hm(l.end):'<span class="chip info">läuft</span>'}</td><td class="num">${l.end?hhmm(mins(l.start,l.end)):"–"}</td><td><button class="btn sm" data-tl="${esc(l.id)}">Ändern</button></td></tr>`}).join("")||'<tr><td colspan="7" class="muted">Keine Einträge in diesem Monat.</td></tr>'}</table></div>
   <p class="small muted">Für die Mindestlohn-Dokumentation in der Gebäudereinigung müssen Beginn, Ende und Dauer der täglichen Arbeitszeit spätestens 7 Tage danach aufgezeichnet und 2 Jahre aufbewahrt werden. Bitte die Details mit dem Steuerberater abstimmen.</p>`;
@@ -575,11 +721,12 @@ function vEval(m){
     const cost=rows.reduce((s,r)=>s+r.cost,0);
     const bIds=list("buildings").filter(b=>b.customerId===c.id).map(b=>b.id);
     const minutes=list("timelogs").filter(l=>inP(l.date)&&bIds.includes(S.areas[l.areaId]?.buildingId)).reduce((s,l)=>s+mins(l.start,l.end),0);
-    return `<div class="card"><div class="row between"><h3>${esc(c.name)}</h3><div class="row"><span class="chip info">Material ${eur(cost)}</span><span class="chip info">Arbeitszeit ${hhmm(minutes)}</span></div></div>
+    return `<div class="card"><div class="row between"><h3>${esc(c.name)}</h3><div class="row"><span class="chip info">Material ${eur(cost)}</span><span class="chip info">Arbeitszeit ${hhmm(minutes)}</span><button class="btn sm" data-proof="${esc(c.id)}">Leistungsnachweis</button></div></div>
      ${rows.length?`<div class="tbl"><table><tr><th>Material</th><th class="num">Verbrauch</th><th class="num">Kosten</th></tr>${rows.map(r=>`<tr><td>${esc(r.mt?.name||"?")}</td><td class="num">${fmtN(r.q)} ${esc(r.mt?.unit)}</td><td class="num">${eur(r.cost)}</td></tr>`).join("")}</table></div>`:'<div class="empty">Noch kein gemeldeter Verbrauch im Zeitraum.</div>'}</div>`}).join("");
   m.innerHTML=`<div class="row between"><h2>Auswertung je Kunde</h2><select id="evSel" style="width:auto"><option value="all">Gesamter Zeitraum</option>${months.map(x=>`<option value="${x}" ${x===per?"selected":""}>${x.slice(5)}/${x.slice(0,4)}</option>`).join("")}</select></div>
-  <p class="small muted">Verbrauch = Abnahme des Lagerbestands zwischen zwei Zählungen (Wareneingänge herausgerechnet), bewertet mit dem letzten Rechnungspreis. Hilft bei Kalkulation und Preisgesprächen.</p>${out||'<div class="empty">Noch keine Kunden angelegt.</div>'}`;
+  <p class="small muted">Verbrauch = Abnahme des Lagerbestands zwischen zwei Zählungen (Wareneingänge herausgerechnet), bewertet mit dem letzten Rechnungspreis. Hilft bei Kalkulation und Preisgesprächen. „Leistungsnachweis“ erstellt eine Druckdatei mit allen Einsätzen des gewählten Monats für den Kunden.</p>${out||'<div class="empty">Noch keine Kunden angelegt.</div>'}`;
   $("#evSel").onchange=e=>{UI.evalMonth=e.target.value;render()};
+  m.querySelectorAll("[data-proof]").forEach(b=>b.onclick=async()=>{const mk=per==="all"?today().slice(0,7):per;const c=S.customers[b.dataset.proof];const fn=`Leistungsnachweis_${(c?.name||"Kunde").replace(/[^A-Za-z0-9äöüÄÖÜß_-]+/g,"_")}_${mk}.html`;if(!await downloadFile(fn,proofHtml(c.id,mk),"text/html"))toast("Download ist hier nicht möglich");else if(per==="all")toast("Leistungsnachweis für den laufenden Monat erstellt. Für andere Monate oben den Monat wählen.")});
 }
 
 /* ---------- Ausstattungslisten je Bereich (zum Ausdrucken) ---------- */
@@ -588,7 +735,7 @@ function areaListsHtml(bIds){
   const st=settings(); const css="body{font-family:Arial,Helvetica,sans-serif;color:#15232C;margin:24px}h1{font-size:20px;margin:0 0 4px;color:#1D506B}h2{font-size:16px;margin:24px 0 6px;color:#1D506B}.sub{color:#5B6B76;font-size:12px;margin-bottom:12px}table{border-collapse:collapse;width:100%;font-size:13px}th,td{border:1px solid #C9D3DA;padding:6px 8px;text-align:left}th{background:#EEF3F6}td.n{text-align:right;white-space:nowrap}.area{page-break-inside:avoid}.bld{page-break-before:always}.bld:first-of-type{page-break-before:auto}footer{margin-top:18px;font-size:11px;color:#5B6B76}";
   const blds=bIds.map(id=>S.buildings[id]).filter(Boolean).map(b=>{const as=list("areas").filter(a=>a.buildingId===b.id).sort(byName);
     return `<section class="bld"><h1>${esc(b.name)} · Ausstattung der Bereiche</h1><div class="sub">${esc(S.customers[b.customerId]?.name||"")}${b.storageNote&&b.storageNote!=="Vorratslager"?" · Vorratslager: "+esc(b.storageNote):""}</div>
-    ${as.map(a=>{const r=areaListRows(a);return `<div class="area"><h2>${esc(a.name)}</h2>${r.length?`<table><tr><th style="width:90px">Art.-Nr.</th><th>Artikel</th><th style="width:110px">Menge</th></tr>${r.map(x=>`<tr><td>${esc(x.no)}</td><td>${esc(x.name)}</td><td class="n">${fmtN(x.qty)} ${esc(x.unit)}</td></tr>`).join("")}</table>`:"<div class='sub'>Keine Artikel hinterlegt.</div>"}</div>`}).join("")}</section>`}).join("");
+    ${as.map(a=>{const r=areaListRows(a);return `<div class="area"><h2>${esc(a.name)}</h2>${r.length?`<table><tr><th style="width:90px">Art.-Nr.</th><th>Artikel</th><th style="width:110px">Menge</th></tr>${r.map(x=>`<tr><td>${esc(x.no)}</td><td>${esc(x.name)}</td><td class="n">${fmtN(x.qty)} ${esc(x.unit)}</td></tr>`).join("")}</table>`:"<div class='sub'>Keine Artikel hinterlegt.</div>"}${(a.checklist||[]).length?`<div class='sub' style='margin-top:8px'><b>Leistungsverzeichnis:</b> ${a.checklist.map(esc).join(' · ')}</div>`:""}</div>`}).join("")}</section>`}).join("");
   return `<!doctype html><html lang="de"><head><meta charset="utf-8"><title>Ausstattungslisten</title><style>${css}</style></head><body>${blds}<footer>${esc(st.company)} · Stand ${dDE(today())}</footer></body></html>`;
 }
 async function downloadFile(filename,content,type){
@@ -642,11 +789,12 @@ function vStamm(m){
     body=`<div class="row between"><h2>Ausstattungslisten der Bereiche</h2><button class="btn primary" id="dlAll">Alle als Druckdatei herunterladen</button></div>
     <p class="small muted">Welche Artikel in welcher Menge (Einzelstück) in jeden Bereich gehören, z.B. für neue Mitarbeiter oder Vertretungen. Die Liste pflegst du unter „Kunden & Objekte“ beim jeweiligen Bereich. Die Druckdatei öffnest du im Browser und druckst sie von dort.</p>
     ${bs.map(b=>{const as=list("areas").filter(a=>a.buildingId===b.id).sort(byName);return `<div class="card"><div class="row between"><div><h3>${esc(b.name)}</h3><span class="small muted">${esc(S.customers[b.customerId]?.name||"")}</span></div><button class="btn sm" data-dlb="${esc(b.id)}">Druckdatei</button></div>
-      ${as.map(a=>{const r=areaListRows(a);return `<div><div class="row between"><b>${esc(a.name)}</b><button class="btn sm" data-ea="${esc(a.id)}">Bearbeiten</button></div>${r.length?`<div class="tbl" style="margin-top:6px"><table><tr><th>Art.-Nr.</th><th>Artikel</th><th class="num">Menge</th></tr>${r.map(x=>`<tr><td>${esc(x.no)}</td><td>${esc(x.name)}</td><td class="num">${fmtN(x.qty)} ${esc(x.unit)}</td></tr>`).join("")}</table></div>`:'<div class="small muted">Noch keine Artikel hinterlegt.</div>'}</div>`}).join("")||'<div class="small muted">Noch keine Bereiche.</div>'}</div>`}).join("")||'<div class="empty">Noch keine Gebäude angelegt.</div>'}`;
+      ${as.map(a=>{const r=areaListRows(a);return `<div><div class="row between"><b>${esc(a.name)}</b><button class="btn sm" data-ea="${esc(a.id)}">Bearbeiten</button></div>${r.length?`<div class="tbl" style="margin-top:6px"><table><tr><th>Art.-Nr.</th><th>Artikel</th><th class="num">Menge</th></tr>${r.map(x=>`<tr><td>${esc(x.no)}</td><td>${esc(x.name)}</td><td class="num">${fmtN(x.qty)} ${esc(x.unit)}</td></tr>`).join("")}</table></div>`:'<div class="small muted">Noch keine Artikel hinterlegt.</div>'}${(a.checklist||[]).length?`<div class="small" style="margin-top:6px"><b>Leistungsverzeichnis:</b> ${a.checklist.map(esc).join(" · ")}</div>`:""}</div>`}).join("")||'<div class="small muted">Noch keine Bereiche.</div>'}</div>`}).join("")||'<div class="empty">Noch keine Gebäude angelegt.</div>'}`;
   } else {
     const st=settings();
     body=`<h2>Einstellungen</h2><div class="card"><label class="f"><span>Firmenname</span><input type="text" id="se_c" value="${esc(st.company)}"></label>
     <label class="f"><span>Hauptanlieferadresse für Bestellungen</span><textarea id="se_d" rows="3">${esc(st.deliveryAddress||"")}</textarea></label>
+    <label class="f"><span>Minijob-Verdienstgrenze pro Monat (EUR)</span><input type="number" id="se_m" value="${esc(st.minijobLimit||603)}"></label>
     <label class="f"><span>Grußformel in Bestellmails</span><input type="text" id="se_s" value="${esc(st.signature)}"></label>
     <label class="f"><span>Adresse der App (für QR-Codes)</span><input type="text" id="se_u" value="${esc(st.appUrl)}" placeholder="https://…"></label>
     <div class="row"><button class="btn primary" id="se_save">Speichern</button></div></div>
@@ -674,7 +822,7 @@ function vStamm(m){
   if(UI.stamm==="qr"){const url=settings().appUrl.replace(/#.*$/,"");m.querySelectorAll("[data-qr]").forEach(el=>{if(window.QRCode&&url){new QRCode(el,{text:url+"#lager-"+el.dataset.qr,width:150,height:150,correctLevel:QRCode.CorrectLevel.M})}else el.textContent=url?"QR-Bibliothek nicht geladen":"Adresse fehlt"})}
   const dla=$("#dlAll"); if(dla)dla.onclick=async()=>{if(!await downloadFile("Ausstattungslisten.html",areaListsHtml(list("buildings").sort(byName).map(b=>b.id)),"text/html"))toast("Download ist hier nicht möglich")};
   on("[data-dlb]",async b=>{if(!await downloadFile("Ausstattung_"+(S.buildings[b.dataset.dlb]?.name||"Gebaeude").replace(/[^A-Za-z0-9äöüÄÖÜß_-]+/g,"_")+".html",areaListsHtml([b.dataset.dlb]),"text/html"))toast("Download ist hier nicht möglich")});
-  const ss=$("#se_save"); if(ss)ss.onclick=()=>{save("settings",{id:"app",deliveryAddress:$("#se_d").value.trim(),company:$("#se_c").value,signature:$("#se_s").value,appUrl:$("#se_u").value.trim()});toast("Gespeichert")};
+  const ss=$("#se_save"); if(ss)ss.onclick=()=>{save("settings",{id:"app",minijobLimit:num($("#se_m").value)||603,deliveryAddress:$("#se_d").value.trim(),company:$("#se_c").value,signature:$("#se_s").value,appUrl:$("#se_u").value.trim()});toast("Gespeichert")};
   const rs=$("#reset"); if(rs)rs.onclick=()=>confirmBtn(rs,()=>{try{localStorage.removeItem("mr-proto-v1")}catch{}loadLocal();render();toast("Zurückgesetzt")},"Wirklich alles zurücksetzen?");
 }
 const FIELDS={
@@ -682,7 +830,7 @@ const FIELDS={
   buildings:[["name","Name","text"],["customerId","Kunde","customer"],["address","Lieferadresse","text"],["storageNote","Wo ist das Vorratslager?","text"],["color","Farbe im Einsatzplan (oder „Wie Kunde“)","color"]],
   materials:[["name","Bezeichnung","text"],["articleNo","Artikelnummer","text"],["unit","Verpackungseinheit (z.B. Pack, Kart, Kan)","text"],["perPack","Inhalt je Verpackungseinheit (z.B. 24)","number"],["pieceUnit","Einzeleinheit (z.B. Rolle, Flasche)","text"],["supplierId","Lieferant","supplier"],["price","Preis netto je Verpackungseinheit (EUR)","number"]],
   suppliers:[["name","Name","text"],["email","E-Mail für Bestellungen","email"],["phone","Telefon","text"],["note","Notiz","text"]],
-  employees:[["name","Name","text"],["phone","Telefon","text"]]
+  employees:[["name","Name","text"],["phone","Telefon","text"],["kind","Beschäftigung","select:minijob=Minijob,teilzeit=Teilzeit,vollzeit=Vollzeit"],["monthlyHours","Soll-Stunden pro Monat","number"],["wage","Stundenlohn brutto (EUR)","number"]]
 };
 const TITLES={customers:"Kunde",buildings:"Gebäude",materials:"Material",suppliers:"Lieferant",employees:"Mitarbeiter"};
 function editSimple(col,obj,defs){
@@ -690,6 +838,7 @@ function editSimple(col,obj,defs){
   const f=FIELDS[col].map(([k,l,t])=>{
     if(t==="customer")return `<label class="f"><span>${l}</span><select id="f_${k}">${list("customers").sort(byName).map(c=>`<option value="${esc(c.id)}" ${c.id===x[k]?"selected":""}>${esc(c.name)}</option>`).join("")}</select></label>`;
     if(t==="color"){const cur=x[k]||(col==="customers"?custColor(x.id):"");return `<div class="f"><span class="label">${l}</span><div class="row"><input type="color" id="f_${k}" value="${esc(cur||bldColor(x.id)||"#1D506B")}" style="width:56px;height:40px;padding:2px" data-set="${cur?1:""}"><span class="checks">${PALETTE.map(c=>`<button type="button" class="swb" data-c="${c}" style="background:${c}" aria-label="Farbe ${c}"></button>`).join("")}</span>${col==="buildings"?`<button type="button" class="btn sm" id="f_${k}_clr">Wie Kunde</button>`:""}</div></div>`}
+    if(t.startsWith("select:"))return `<label class="f"><span>${l}</span><select id="f_${k}">${t.slice(7).split(",").map(o=>{const [v,lb]=o.split("=");return `<option value="${v}" ${x[k]===v?"selected":""}>${lb}</option>`}).join("")}</select></label>`;
     if(t==="supplier")return `<label class="f"><span>${l}</span><select id="f_${k}">${list("suppliers").sort(byName).map(c=>`<option value="${esc(c.id)}" ${c.id===x[k]?"selected":""}>${esc(c.name)}</option>`).join("")}</select></label>`;
     return `<label class="f"><span>${l}</span><input type="${t==="number"?"number":t}" ${t==="number"?'step="0.01"':""} id="f_${k}" value="${esc(x[k]??"")}"></label>`}).join("");
   const blocked=col==="customers"?list("buildings").some(b=>b.customerId===x.id):col==="buildings"?list("areas").some(a=>a.buildingId===x.id):col==="suppliers"?list("materials").some(m=>m.supplierId===x.id):false;
@@ -705,9 +854,10 @@ function editArea(a,buildingId){
   openDlg(`<h2>Bereich ${a?"bearbeiten":"anlegen"}</h2>
     <label class="f"><span>Name</span><input type="text" id="ar_n" value="${esc(x.name)}" placeholder="z.B. Sanitär EG"></label>
     <label class="f"><span>Gebäude</span><select id="ar_b">${list("buildings").sort(byName).map(b=>`<option value="${esc(b.id)}" ${b.id===x.buildingId?"selected":""}>${esc((S.customers[b.customerId]?.name||"")+" · "+b.name)}</option>`).join("")}</select></label>
+    <label class="f"><span>Leistungsverzeichnis (eine Leistung pro Zeile)</span><textarea id="ar_cl" rows="5" placeholder="Böden feucht wischen&#10;Spiegel und Armaturen reinigen&#10;Papierhandtücher und Seife auffüllen">${esc((x.checklist||[]).join("\n"))}</textarea></label>
     <div class="label">Ausstattung des Bereichs (Menge in Einzelstück, z.B. 8 Rollen)</div><div id="arItems" style="display:flex;flex-direction:column;gap:6px"></div>
     <div class="row"><button type="button" class="btn sm" id="arAdd">Material hinzufügen</button></div>`,
-    async()=>{x.name=$("#ar_n").value.trim();x.buildingId=$("#ar_b").value;if(!x.name){toast("Bitte einen Namen eintragen");return false}await save("areas",x)},
+    async()=>{x.name=$("#ar_n").value.trim();x.buildingId=$("#ar_b").value;x.checklist=$("#ar_cl").value.split("\n").map(v=>v.trim()).filter(Boolean);if(!x.name){toast("Bitte einen Namen eintragen");return false}await save("areas",x)},
     null, a?()=>{list("tasks").filter(t=>t.areaId===a.id).forEach(t=>del("tasks",t.id));del("areas",a.id)}:null);
   const box=$("#arItems");
   const draw=()=>{box.innerHTML=rowsHtml()||'<div class="small muted">Noch keine Materialien.</div>';

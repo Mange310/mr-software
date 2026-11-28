@@ -19,6 +19,14 @@ Eine einzige HTML-Datei (`index.html`), die auf dem Handy wie eine App funktioni
 - Stammdaten: Kunden, Gebäude, Bereiche (Baum zum Ein-/Ausklappen mit Suche), Materialien (inkl. Inhalt je Verpackungseinheit), Lieferanten, Mitarbeiter, QR-Codes je Lager
 - Bereichslisten: Ausstattung je Bereich mit Artikelnummer und Einzelmenge (z.B. 8 Rollen), als Druckdatei
 
+**Erweiterungen**
+- Leistungsverzeichnis je Bereich; Mitarbeiter haken die Punkte beim Beenden ab (mit Bemerkung)
+- Mängel/Schäden mit Foto melden (Foto wird verkleinert gespeichert), Verwaltung im Reiter „Mängel“
+- Hinweise in der Übersicht: offene Mängel, nicht erledigte Aufgaben (3 Tage), vergessene Einsätze, nicht gezählte Lager, fehlende Vertretungen, Minijob-Grenze, Arbeitszeitgesetz
+- Leistungsnachweis je Kunde und Monat als Druckdatei (Einsätze, Zeiten, abgehakte Leistungen, Mängel, Unterschriftsfelder)
+- Stundenkonto je Mitarbeiter (Soll/Ist/Saldo, Verdienst, Minijob-Grenze) und Prüfung von Pausen, Höchstarbeitszeit und Ruhezeit
+- Urlaub/Krankheit eintragen, betroffene Aufgaben im Einsatzplan markiert, Vertretung je Termin zuteilen
+
 ## Bestandslogik
 
 1. Gemeldet wird nur der Bestand im **Vorratslager** eines Gebäudes, in **Verpackungseinheiten** (so wie bestellt wird).
