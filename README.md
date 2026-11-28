@@ -2,4 +2,4 @@
 
 Software für Mangold Reinigungsarbeiten.
 
-- `app/` – Prototyp **Materialmelder**: Verbrauchsmaterial melden, Lagerbestände, Bestellvorschläge je Lieferant, Einsatzplanung und Arbeitszeiterfassung.
+- `app/` – Prototyp **ERP System**: Verbrauchsmaterial melden, Lagerbestände, Bestellvorschläge je Lieferant, Einsatzplanung und Arbeitszeiterfassung.
